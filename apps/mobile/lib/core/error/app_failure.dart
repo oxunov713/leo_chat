@@ -19,8 +19,21 @@ class NetworkFailure extends AppFailure {
   const NetworkFailure(super.message, {super.code});
 }
 
+class UnauthorizedFailure extends AppFailure {
+  const UnauthorizedFailure(super.message, {super.code});
+}
+
 class NotConfiguredFailure extends AppFailure {
   const NotConfiguredFailure(super.message, {super.code});
+}
+
+class ApiFailure extends AppFailure {
+  const ApiFailure(super.message, {super.code, this.statusCode});
+
+  final int? statusCode;
+
+  @override
+  List<Object?> get props => [message, code, statusCode];
 }
 
 class UnexpectedFailure extends AppFailure {

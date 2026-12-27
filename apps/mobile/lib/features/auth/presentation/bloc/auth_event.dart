@@ -1,6 +1,7 @@
 import 'package:equatable/equatable.dart';
 
 import '../../domain/entities/auth_provider_type.dart';
+import '../../domain/entities/auth_user.dart';
 
 sealed class AuthEvent extends Equatable {
   const AuthEvent();
@@ -60,4 +61,22 @@ final class AuthSignOutRequested extends AuthEvent {
 
 final class AuthErrorCleared extends AuthEvent {
   const AuthErrorCleared();
+}
+
+final class AuthExternalSignInSucceeded extends AuthEvent {
+  const AuthExternalSignInSucceeded(this.user);
+
+  final AuthUser user;
+
+  @override
+  List<Object?> get props => [user];
+}
+
+final class AuthExternalErrorOccurred extends AuthEvent {
+  const AuthExternalErrorOccurred(this.message);
+
+  final String message;
+
+  @override
+  List<Object?> get props => [message];
 }

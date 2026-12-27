@@ -4,13 +4,21 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../../core/error/app_failure.dart';
 import '../../../../core/l10n/app_strings.dart';
+import '../../../../core/network/realtime_service.dart';
+import '../../data/repositories/api_conversation_repository.dart';
+import '../../domain/entities/message.dart';
+import '../../domain/entities/message_status.dart';
 import '../../domain/repositories/conversation_repository.dart';
 import 'conversation_event.dart';
 import 'conversation_state.dart';
 
 class ConversationBloc extends Bloc<ConversationEvent, ConversationState> {
-  ConversationBloc({required ConversationRepository conversationRepository})
-      : _repository = conversationRepository,
+  ConversationBloc({
+    required ConversationRepository conversationRepository,
+    RealtimeService? realtimeService,
+    this._currentUserId,
+  })  : _repository = conversationRepository,
+        _realtime = realtimeService,
         super(const ConversationState()) {
     on<ConversationLoadRequested>(_onLoadRequested);
     on<ConversationTextSent>(_onTextSent);
@@ -26,9 +34,17 @@ class ConversationBloc extends Bloc<ConversationEvent, ConversationState> {
     on<VoiceRecordSent>(_onVoiceRecordSent);
     on<VoicePlayToggled>(_onVoicePlayToggled);
     on<VoicePlaybackTicked>(_onVoicePlaybackTicked);
+    on<ConversationRealtimeEventReceived>(_onRealtimeEvent);
+
+    _realtimeSub = _realtime?.events.listen((payload) {
+      add(ConversationRealtimeEventReceived(payload));
+    });
   }
 
   final ConversationRepository _repository;
+  final RealtimeService? _realtime;
+  final String? _currentUserId;
+  StreamSubscription<Map<String, dynamic>>? _realtimeSub;
   Timer? _recordTimer;
   Timer? _playbackTimer;
 
@@ -46,6 +62,7 @@ class ConversationBloc extends Bloc<ConversationEvent, ConversationState> {
       final members = event.isGroup
           ? await _repository.getGroupMembers(event.chatId)
           : const <Never>[];
+      _realtime?.subscribeConversation(event.chatId);
       emit(state.copyWith(
         status: ConversationStatus.loaded,
         messages: messages,
@@ -134,12 +151,32 @@ class ConversationBloc extends Bloc<ConversationEvent, ConversationState> {
     ConversationPinToggled event,
     Emitter<ConversationState> emit,
   ) async {
-    await _repository.togglePinMessage(
-      chatId: state.chatId,
-      messageId: event.messageId,
+    final target = state.messages.firstWhere(
+      (m) => m.id == event.messageId,
+      orElse: () => Message(
+        id: '',
+        chatId: state.chatId,
+        senderId: '',
+        senderName: '',
+        isMine: false,
+        createdAt: DateTime.now(),
+        kind: MessageKind.text,
+      ),
     );
-    final updated = await _repository.getMessages(state.chatId);
-    emit(state.copyWith(messages: updated));
+    if (_repository is ApiConversationRepository && target.isPinned) {
+      await _repository.unpinMessage(event.messageId);
+    } else {
+      await _repository.togglePinMessage(
+        chatId: state.chatId,
+        messageId: event.messageId,
+      );
+    }
+    final nextMessages = state.messages
+        .map((m) => m.id == event.messageId
+            ? m.copyWith(isPinned: !m.isPinned)
+            : m)
+        .toList();
+    emit(state.copyWith(messages: nextMessages));
   }
 
   Future<void> _onDeletedForMe(
@@ -273,8 +310,103 @@ class ConversationBloc extends Bloc<ConversationEvent, ConversationState> {
     }
   }
 
+  void _onRealtimeEvent(
+    ConversationRealtimeEventReceived event,
+    Emitter<ConversationState> emit,
+  ) {
+    final payload = event.payload;
+    if (payload['conversation_id'] != state.chatId) return;
+    final type = payload['type'] as String?;
+
+    switch (type) {
+      case 'message.created':
+        final raw = payload['message'] as Map<String, dynamic>?;
+        if (raw == null) return;
+        final id = raw['id'] as String;
+        if (state.messages.any((m) => m.id == id)) return;
+        final senderId = (raw['sender_id'] as String?) ?? '';
+        final isMine = _currentUserId != null && senderId == _currentUserId;
+        final msg = Message(
+          id: id,
+          chatId: state.chatId,
+          senderId: senderId,
+          senderName: isMine ? 'Siz' : 'Foydalanuvchi',
+          isMine: isMine,
+          createdAt:
+              DateTime.tryParse((raw['created_at'] as String?) ?? '') ??
+                  DateTime.now(),
+          kind: ((raw['kind'] as String?) == 'voice' ||
+                  (raw['kind'] as String?) == 'audio')
+              ? MessageKind.voice
+              : MessageKind.text,
+          text: (raw['body'] as String?) ?? '',
+          status: MessageStatus.delivered,
+          replyToMessageId: raw['reply_to_message_id'] as String?,
+        );
+        emit(state.copyWith(messages: [...state.messages, msg]));
+      case 'message.updated':
+        final raw = payload['message'] as Map<String, dynamic>?;
+        if (raw == null) return;
+        final id = raw['id'] as String;
+        final next = state.messages
+            .map((m) => m.id == id
+                ? m.copyWith(
+                    text: (raw['body'] as String?) ?? m.text,
+                    isEdited: true,
+                  )
+                : m)
+            .toList();
+        emit(state.copyWith(messages: next));
+      case 'message.deleted':
+        final id = payload['message_id'] as String?;
+        final scope = payload['scope'] as String?;
+        if (id == null) return;
+        if (scope == 'me') {
+          emit(state.copyWith(
+            messages: state.messages.where((m) => m.id != id).toList(),
+          ));
+        } else {
+          final next = state.messages
+              .map((m) => m.id == id
+                  ? m.copyWith(
+                      isDeletedForEveryone: true,
+                      isPinned: false,
+                      text: AppStrings.deletedMessageText,
+                    )
+                  : m)
+              .toList();
+          emit(state.copyWith(messages: next));
+        }
+      case 'message.pinned':
+        final id = payload['message_id'] as String?;
+        final pinned = (payload['pinned'] as bool?) ?? false;
+        if (id == null) return;
+        final next = state.messages
+            .map((m) => m.id == id ? m.copyWith(isPinned: pinned) : m)
+            .toList();
+        emit(state.copyWith(messages: next));
+      case 'message.read':
+        final throughId = payload['through_message_id'] as String?;
+        if (throughId == null) return;
+        final idx = state.messages.indexWhere((m) => m.id == throughId);
+        if (idx == -1) return;
+        final next = <Message>[];
+        for (var i = 0; i < state.messages.length; i++) {
+          final m = state.messages[i];
+          next.add(i <= idx && m.isMine
+              ? m.copyWith(status: MessageStatus.read)
+              : m);
+        }
+        emit(state.copyWith(messages: next));
+    }
+  }
+
   @override
   Future<void> close() {
+    if (state.chatId.isNotEmpty) {
+      _realtime?.unsubscribeConversation(state.chatId);
+    }
+    _realtimeSub?.cancel();
     _recordTimer?.cancel();
     _playbackTimer?.cancel();
     return super.close();

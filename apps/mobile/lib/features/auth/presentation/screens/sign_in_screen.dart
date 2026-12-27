@@ -1,6 +1,7 @@
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../../../../core/config/app_config.dart';
 import '../../../../core/l10n/app_strings.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_spacing.dart';
@@ -21,8 +22,12 @@ class SignInScreen extends StatefulWidget {
 }
 
 class _SignInScreenState extends State<SignInScreen> {
-  final _emailController = TextEditingController(text: 'amir@leochat.uz');
-  final _passwordController = TextEditingController(text: '123456');
+  final _emailController = TextEditingController(
+    text: AppConfig.useMockData ? 'amir@leochat.uz' : '',
+  );
+  final _passwordController = TextEditingController(
+    text: AppConfig.useMockData ? '123456' : '',
+  );
 
   @override
   void dispose() {

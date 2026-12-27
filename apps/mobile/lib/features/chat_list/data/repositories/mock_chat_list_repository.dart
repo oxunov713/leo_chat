@@ -1,3 +1,4 @@
+import '../../../profile/domain/entities/user_profile.dart';
 import '../../domain/entities/chat_summary.dart';
 import '../../domain/entities/chat_type.dart';
 import '../../domain/repositories/chat_list_repository.dart';
@@ -56,5 +57,64 @@ class MockChatListRepository implements ChatListRepository {
     if (index != -1) {
       _chats[index] = _chats[index].copyWith(unreadCount: 0);
     }
+  }
+
+  @override
+  Future<List<UserProfile>> searchUsers(String query) async {
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+    final q = query.trim().toLowerCase();
+    const mockUsers = [
+      UserProfile(
+        id: 'u_madina',
+        firstName: 'Madina',
+        lastName: 'Alimova',
+        username: 'madina_a',
+        bio: 'Product Designer',
+      ),
+      UserProfile(
+        id: 'u_sardor',
+        firstName: 'Sardorbek',
+        lastName: 'Valiyev',
+        username: 'sardor_v',
+        bio: 'Go Backend',
+      ),
+    ];
+    return mockUsers
+        .where((u) =>
+            u.fullName.toLowerCase().contains(q) ||
+            u.username.toLowerCase().contains(q))
+        .toList();
+  }
+
+  @override
+  Future<ChatSummary> createDirectChat(String userId) async {
+    final chat = ChatSummary(
+      id: 'chat_new_$userId',
+      title: 'Yangi suhbat',
+      type: ChatType.direct,
+      lastMessage: '',
+      lastMessageAt: DateTime.now(),
+      unreadCount: 0,
+    );
+    _chats.insert(0, chat);
+    return chat;
+  }
+
+  @override
+  Future<ChatSummary> createGroupChat({
+    required String title,
+    required List<String> memberIds,
+  }) async {
+    final chat = ChatSummary(
+      id: 'group_new_${DateTime.now().millisecondsSinceEpoch}',
+      title: title,
+      type: ChatType.group,
+      lastMessage: '',
+      lastMessageAt: DateTime.now(),
+      unreadCount: 0,
+      memberCount: memberIds.length + 1,
+    );
+    _chats.insert(0, chat);
+    return chat;
   }
 }

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../../../../core/error/app_failure.dart';
 import '../../domain/entities/call_types.dart';
 import '../../domain/repositories/call_repository.dart';
 import 'call_event.dart';
@@ -26,20 +27,24 @@ class CallBloc extends Bloc<CallEvent, CallState> {
     OutgoingCallStarted event,
     Emitter<CallState> emit,
   ) async {
-    final session = await _callRepository.startOutgoingCall(
-      peerName: event.peerName,
-      type: event.type,
-    );
-    emit(CallState(session: session));
+    try {
+      final session = await _callRepository.startOutgoingCall(
+        peerName: event.peerName,
+        type: event.type,
+      );
+      emit(CallState(session: session));
 
-    // Transition to active in mock preview after brief ring.
-    await Future<void>.delayed(const Duration(seconds: 1));
-    if (state.session?.callId == session.callId &&
-        state.session?.status == CallStatus.connecting) {
-      emit(CallState(
-        session: state.session!.copyWith(status: CallStatus.active),
-      ));
-      _startTimer();
+      // Transition to active in mock preview after brief ring.
+      await Future<void>.delayed(const Duration(seconds: 1));
+      if (state.session?.callId == session.callId &&
+          state.session?.status == CallStatus.connecting) {
+        emit(CallState(
+          session: state.session!.copyWith(status: CallStatus.active),
+        ));
+        _startTimer();
+      }
+    } on AppFailure {
+      emit(const CallState());
     }
   }
 
@@ -47,11 +52,15 @@ class CallBloc extends Bloc<CallEvent, CallState> {
     IncomingCallReceived event,
     Emitter<CallState> emit,
   ) async {
-    final session = await _callRepository.receiveIncomingCall(
-      peerName: event.peerName,
-      type: event.type,
-    );
-    emit(CallState(session: session));
+    try {
+      final session = await _callRepository.receiveIncomingCall(
+        peerName: event.peerName,
+        type: event.type,
+      );
+      emit(CallState(session: session));
+    } on AppFailure {
+      emit(const CallState());
+    }
   }
 
   Future<void> _onCallAccepted(

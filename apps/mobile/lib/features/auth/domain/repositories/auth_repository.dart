@@ -2,11 +2,14 @@ import '../entities/auth_provider_type.dart';
 import '../entities/auth_user.dart';
 
 /// Domain contract for authentication operations.
-///
-/// Real HTTP/OAuth adapters will implement this interface once
-/// `docs/openapi.yaml` is available.
 abstract interface class AuthRepository {
   Future<AuthUser?> getCurrentUser();
+
+  Future<void> initializeProviders();
+
+  Stream<AuthUser> get externalSignIns;
+
+  Stream<String> get externalAuthErrors;
 
   Future<AuthUser> signInWithEmail({
     required String email,

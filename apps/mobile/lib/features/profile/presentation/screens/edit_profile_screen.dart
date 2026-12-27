@@ -1,6 +1,7 @@
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../../../../core/config/app_config.dart';
 import '../../../../core/l10n/app_strings.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_spacing.dart';
@@ -59,6 +60,25 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   }
 
   void _showAvatarOptions() {
+    if (!AppConfig.useMockData) {
+      showCupertinoDialog<void>(
+        context: context,
+        builder: (dialogContext) => CupertinoAlertDialog(
+          title: const Text(AppStrings.changeAvatar),
+          content: const Text(
+            'Profil rasmini yuklash hozircha server API tomonidan qo‘llab-quvvatlanmaydi.',
+          ),
+          actions: [
+            CupertinoDialogAction(
+              isDefaultAction: true,
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text(AppStrings.ok),
+            ),
+          ],
+        ),
+      );
+      return;
+    }
     showCupertinoModalPopup<void>(
       context: context,
       builder: (sheetContext) => CupertinoActionSheet(

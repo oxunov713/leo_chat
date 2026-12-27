@@ -14,5 +14,9 @@ services:
         generateValue: true
       - key: GOOGLE_CLIENT_ID
         sync: false
+      - key: TELEGRAM_CLIENT_ID
+        sync: false
+      - key: TELEGRAM_CLIENT_SECRET
+        sync: false
       - key: CORS_ALLOWED_ORIGINS
-        value: https://leo-chat-portfolio-azizbek.netlify.app
+        value: https://leochatt.netlify.app

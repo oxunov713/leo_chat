@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../../core/error/app_failure.dart';
 import '../../../../core/l10n/app_strings.dart';
+import '../../domain/entities/auth_user.dart';
 import '../../domain/repositories/auth_repository.dart';
 import 'auth_event.dart';
 import 'auth_state.dart';
@@ -14,9 +17,20 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
     on<AuthProviderSignInRequested>(_onProviderSignInRequested);
     on<AuthSignOutRequested>(_onSignOutRequested);
     on<AuthErrorCleared>(_onErrorCleared);
+    on<AuthExternalSignInSucceeded>(_onExternalSignInSucceeded);
+    on<AuthExternalErrorOccurred>(_onExternalErrorOccurred);
+
+    _externalUserSub = _authRepository.externalSignIns.listen((user) {
+      add(AuthExternalSignInSucceeded(user));
+    });
+    _externalErrorSub = _authRepository.externalAuthErrors.listen((message) {
+      add(AuthExternalErrorOccurred(message));
+    });
   }
 
   final AuthRepository _authRepository;
+  StreamSubscription<AuthUser>? _externalUserSub;
+  StreamSubscription<String>? _externalErrorSub;
 
   Future<void> _onCheckRequested(
     AuthCheckRequested event,
@@ -143,5 +157,35 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
 
   void _onErrorCleared(AuthErrorCleared event, Emitter<AuthState> emit) {
     emit(state.copyWith(clearError: true));
+  }
+
+  void _onExternalSignInSucceeded(
+    AuthExternalSignInSucceeded event,
+    Emitter<AuthState> emit,
+  ) {
+    emit(state.copyWith(
+      status: AuthStatus.authenticated,
+      user: event.user,
+      isSubmitting: false,
+      clearError: true,
+    ));
+  }
+
+  void _onExternalErrorOccurred(
+    AuthExternalErrorOccurred event,
+    Emitter<AuthState> emit,
+  ) {
+    emit(state.copyWith(
+      status: AuthStatus.unauthenticated,
+      errorMessage: event.message,
+      isSubmitting: false,
+    ));
+  }
+
+  @override
+  Future<void> close() {
+    _externalUserSub?.cancel();
+    _externalErrorSub?.cancel();
+    return super.close();
   }
 }

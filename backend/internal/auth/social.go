@@ -91,6 +91,57 @@ func (s *Service) ProviderLogin(ctx context.Context, provider, token, nonce, use
 	}
 	return s.issue(ctx, user, userAgent)
 }
+
+// TelegramCodeLogin exchanges a native-app authorization code on the server so
+// the Telegram client secret never has to be shipped in a mobile binary.
+func (s *Service) TelegramCodeLogin(ctx context.Context, code, codeVerifier, redirectURI, nonce, userAgent string) (Tokens, error) {
+	code = strings.TrimSpace(code)
+	codeVerifier = strings.TrimSpace(codeVerifier)
+	redirectURI = strings.TrimSpace(redirectURI)
+	nonce = strings.TrimSpace(nonce)
+	clientID := strings.TrimSpace(os.Getenv("TELEGRAM_CLIENT_ID"))
+	clientSecret := strings.TrimSpace(os.Getenv("TELEGRAM_CLIENT_SECRET"))
+	if clientID == "" || clientSecret == "" {
+		return Tokens{}, ErrProviderNotConfigured
+	}
+	if code == "" || len(code) > 4096 || len(codeVerifier) < 43 || len(codeVerifier) > 128 || len(redirectURI) > 2048 || nonce == "" || len(nonce) > 256 {
+		return Tokens{}, ErrInvalidCredentials
+	}
+	parsedRedirect, err := url.Parse(redirectURI)
+	if err != nil || parsedRedirect.Scheme == "" {
+		return Tokens{}, ErrInvalidCredentials
+	}
+
+	form := url.Values{
+		"grant_type":    {"authorization_code"},
+		"code":          {code},
+		"redirect_uri":  {redirectURI},
+		"client_id":     {clientID},
+		"code_verifier": {codeVerifier},
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://oauth.telegram.org/token", strings.NewReader(form.Encode()))
+	if err != nil {
+		return Tokens{}, fmt.Errorf("create Telegram token request: %w", err)
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.SetBasicAuth(clientID, clientSecret)
+	resp, err := (&http.Client{Timeout: 8 * time.Second}).Do(req)
+	if err != nil {
+		return Tokens{}, fmt.Errorf("exchange Telegram authorization code: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
+		return Tokens{}, ErrInvalidCredentials
+	}
+	var tokenResponse struct {
+		IDToken string `json:"id_token"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&tokenResponse); err != nil || strings.TrimSpace(tokenResponse.IDToken) == "" {
+		return Tokens{}, ErrInvalidCredentials
+	}
+	return s.ProviderLogin(ctx, "telegram", tokenResponse.IDToken, nonce, "", userAgent)
+}
+
 func verifyOIDC(ctx context.Context, provider, token, nonce string) (identityClaims, error) {
 	clientID, issuer, jwksURL := "", "", ""
 	switch provider {

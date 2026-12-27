@@ -10,6 +10,15 @@ class MockAuthRepository implements AuthRepository {
   AuthUser? _currentUser;
 
   @override
+  Future<void> initializeProviders() async {}
+
+  @override
+  Stream<AuthUser> get externalSignIns => const Stream.empty();
+
+  @override
+  Stream<String> get externalAuthErrors => const Stream.empty();
+
+  @override
   Future<AuthUser?> getCurrentUser() async {
     await Future<void>.delayed(const Duration(milliseconds: 250));
     return _currentUser;

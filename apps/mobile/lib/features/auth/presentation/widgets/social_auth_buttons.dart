@@ -1,4 +1,5 @@
 import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:flutter/foundation.dart';
 
 import '../../../../core/config/app_config.dart';
 import '../../../../core/l10n/app_strings.dart';
@@ -6,6 +7,7 @@ import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/theme/app_typography.dart';
 import '../../domain/entities/auth_provider_type.dart';
+import 'google_web_button.dart';
 
 /// Social authentication buttons (Apple, Google, Facebook, Telegram) with
 /// recognizable brand logos.
@@ -51,12 +53,7 @@ class SocialAuthButtons extends StatelessWidget {
           onTap: isDisabled ? null : () => onProviderTap(AuthProviderType.apple),
         ),
         const SizedBox(height: AppSpacing.xs),
-        _ProviderButton(
-          provider: AuthProviderType.google,
-          logo: const _GoogleLogo(),
-          onTap:
-              isDisabled ? null : () => onProviderTap(AuthProviderType.google),
-        ),
+        _buildGoogleButton(context),
         const SizedBox(height: AppSpacing.xs),
         _ProviderButton(
           provider: AuthProviderType.facebook,
@@ -74,6 +71,27 @@ class SocialAuthButtons extends StatelessWidget {
               : () => onProviderTap(AuthProviderType.telegram),
         ),
       ],
+    );
+  }
+
+  Widget _buildGoogleButton(BuildContext context) {
+    if (kIsWeb && !AppConfig.useMockData && AppConfig.googleClientId.isNotEmpty) {
+      final isDark = CupertinoTheme.brightnessOf(context) == Brightness.dark;
+      final webButton = buildGoogleWebButton(isDark: isDark);
+      if (webButton != null) {
+        return SizedBox(
+          height: 46,
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
+            child: Center(child: webButton),
+          ),
+        );
+      }
+    }
+    return _ProviderButton(
+      provider: AuthProviderType.google,
+      logo: const _GoogleLogo(),
+      onTap: isDisabled ? null : () => onProviderTap(AuthProviderType.google),
     );
   }
 }

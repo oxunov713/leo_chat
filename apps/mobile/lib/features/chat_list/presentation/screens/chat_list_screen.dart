@@ -12,6 +12,7 @@ import '../bloc/chat_list_bloc.dart';
 import '../bloc/chat_list_event.dart';
 import '../bloc/chat_list_state.dart';
 import '../widgets/chat_list_tile.dart';
+import 'new_chat_screen.dart';
 
 class ChatListScreen extends StatefulWidget {
   const ChatListScreen({super.key});
@@ -46,8 +47,20 @@ class _ChatListScreenState extends State<ChatListScreen> {
 
     return CupertinoPageScaffold(
       backgroundColor: background,
-      navigationBar: const CupertinoNavigationBar(
-        middle: Text(AppStrings.chatsTitle),
+      navigationBar: CupertinoNavigationBar(
+        middle: const Text(AppStrings.chatsTitle),
+        trailing: CupertinoButton(
+          padding: EdgeInsets.zero,
+          onPressed: () {
+            Navigator.of(context).push(
+              CupertinoPageRoute<void>(
+                fullscreenDialog: true,
+                builder: (_) => const NewChatScreen(),
+              ),
+            );
+          },
+          child: const Icon(CupertinoIcons.square_pencil),
+        ),
       ),
       child: SafeArea(
         child: Column(

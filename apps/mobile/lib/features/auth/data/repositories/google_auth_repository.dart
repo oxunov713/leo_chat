@@ -38,6 +38,15 @@ class GoogleAuthRepository implements AuthRepository {
   }
 
   @override
+  Future<void> initializeProviders() => _initializeGoogle();
+
+  @override
+  Stream<AuthUser> get externalSignIns => const Stream.empty();
+
+  @override
+  Stream<String> get externalAuthErrors => const Stream.empty();
+
+  @override
   Future<AuthUser?> getCurrentUser() async => _currentUser;
 
   @override

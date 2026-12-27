@@ -19,6 +19,7 @@ func (h *HTTPHandler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/auth/refresh", h.refresh)
 	mux.HandleFunc("POST /api/v1/auth/logout", h.logout)
 	mux.HandleFunc("POST /api/v1/auth/providers/{provider}", h.provider)
+	mux.HandleFunc("POST /api/v1/auth/providers/telegram/exchange", h.telegramExchange)
 	mux.HandleFunc("GET /api/v1/me", h.me)
 	mux.HandleFunc("PATCH /api/v1/me", h.updateMe)
 }
@@ -181,6 +182,24 @@ func (h *HTTPHandler) provider(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	tokens, err := h.service.ProviderLogin(r.Context(), r.PathValue("provider"), in.ProviderToken, in.Nonce, in.Username, r.UserAgent())
+	if err != nil {
+		authError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, tokens)
+}
+
+func (h *HTTPHandler) telegramExchange(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Code         string `json:"code"`
+		CodeVerifier string `json:"code_verifier"`
+		RedirectURI  string `json:"redirect_uri"`
+		Nonce        string `json:"nonce"`
+	}
+	if !decodeJSON(w, r, &in) {
+		return
+	}
+	tokens, err := h.service.TelegramCodeLogin(r.Context(), in.Code, in.CodeVerifier, in.RedirectURI, in.Nonce, r.UserAgent())
 	if err != nil {
 		authError(w, err)
 		return

@@ -110,6 +110,36 @@ paths:
       responses:
         '204': { description: Session revoked }
         '401': { $ref: '#/components/responses/Unauthorized' }
+  /auth/providers/telegram/exchange:
+    post:
+      tags: [Auth]
+      security: []
+      summary: Exchange a Telegram authorization code for a Leo Chat session
+      description: Exchanges the native Telegram OIDC authorization code on the server using TELEGRAM_CLIENT_SECRET. The PKCE verifier, redirect URI, and nonce must match the authorization request.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code, code_verifier, redirect_uri, nonce]
+              properties:
+                code: { type: string, writeOnly: true }
+                code_verifier: { type: string, writeOnly: true }
+                redirect_uri: { type: string }
+                nonce: { type: string, writeOnly: true }
+      responses:
+        '200':
+          description: Telegram identity verified and Leo Chat session issued
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuthResponse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '503':
+          description: Telegram client ID or client secret is not configured on the server
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/APIError' }
   /auth/providers/{provider}:
     post:
       tags: [Auth]

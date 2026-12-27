@@ -1,19 +1,17 @@
 /// Build-time application configuration read via `--dart-define`.
 ///
 /// No secrets, OAuth client secrets, or Agora tokens are committed here.
-/// Until `docs/openapi.yaml` and backend endpoints are available, the app
-/// runs against local mock repositories when [useMockData] is true.
 class AppConfig {
   const AppConfig._();
 
   static const String apiBaseUrl = String.fromEnvironment(
     'API_BASE_URL',
-    defaultValue: '',
+    defaultValue: 'https://leo-chat-jbr5.onrender.com',
   );
 
   static const String wsBaseUrl = String.fromEnvironment(
     'WS_BASE_URL',
-    defaultValue: '',
+    defaultValue: 'wss://leo-chat-jbr5.onrender.com',
   );
 
   static const String googleClientId = String.fromEnvironment(
@@ -48,11 +46,27 @@ class AppConfig {
 
   static const bool useMockData = bool.fromEnvironment(
     'USE_MOCK_DATA',
-    defaultValue: true,
+    defaultValue: false,
   );
 
+  static String get normalizedApiBaseUrl {
+    final trimmed = apiBaseUrl.trim();
+    if (trimmed.endsWith('/')) {
+      return trimmed.substring(0, trimmed.length - 1);
+    }
+    return trimmed;
+  }
+
+  static String get normalizedWsBaseUrl {
+    final trimmed = wsBaseUrl.trim();
+    if (trimmed.endsWith('/')) {
+      return trimmed.substring(0, trimmed.length - 1);
+    }
+    return trimmed;
+  }
+
   static bool get isBackendConfigured =>
-      apiBaseUrl.isNotEmpty && wsBaseUrl.isNotEmpty;
+      normalizedApiBaseUrl.isNotEmpty && normalizedWsBaseUrl.isNotEmpty;
 
   static bool get isAgoraConfigured => agoraAppId.isNotEmpty;
 

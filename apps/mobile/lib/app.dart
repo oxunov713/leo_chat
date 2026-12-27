@@ -26,9 +26,15 @@ class LeoChatApp extends StatelessWidget {
     return MultiBlocProvider(
       providers: [
         BlocProvider(
-          create: (_) =>
-              AuthBloc(authRepository: ServiceLocator.authRepository)
-                ..add(const AuthCheckRequested()),
+          create: (_) {
+            final authBloc = AuthBloc(
+              authRepository: ServiceLocator.authRepository,
+            )..add(const AuthCheckRequested());
+            ServiceLocator.apiClient.onSessionExpired = () {
+              authBloc.add(const AuthSignOutRequested());
+            };
+            return authBloc;
+          },
         ),
         BlocProvider(
           create: (_) =>

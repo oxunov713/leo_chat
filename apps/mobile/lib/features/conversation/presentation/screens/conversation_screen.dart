@@ -1,6 +1,7 @@
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../../../../core/config/app_config.dart';
 import '../../../../core/di/service_locator.dart';
 import '../../../../core/l10n/app_strings.dart';
 import '../../../../core/theme/app_colors.dart';
@@ -35,6 +36,7 @@ class ConversationScreen extends StatelessWidget {
     return BlocProvider(
       create: (_) => ConversationBloc(
         conversationRepository: ServiceLocator.conversationRepository,
+        realtimeService: ServiceLocator.realtimeService,
       )..add(ConversationLoadRequested(chatId: chat.id, isGroup: chat.isGroup)),
       child: _ConversationView(chat: chat),
     );
@@ -58,6 +60,23 @@ class _ConversationViewState extends State<_ConversationView> {
   void dispose() {
     _textController.dispose();
     super.dispose();
+  }
+
+  void _showNotSupportedDialog(String title, String message) {
+    showCupertinoDialog<void>(
+      context: context,
+      builder: (dialogContext) => CupertinoAlertDialog(
+        title: Text(title),
+        content: Text(message),
+        actions: [
+          CupertinoDialogAction(
+            isDefaultAction: true,
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text(AppStrings.ok),
+          ),
+        ],
+      ),
+    );
   }
 
   void _sendText() {
@@ -200,6 +219,13 @@ class _ConversationViewState extends State<_ConversationView> {
               padding: EdgeInsets.zero,
               minimumSize: const Size(32, 32),
               onPressed: () {
+                if (!AppConfig.useMockData) {
+                  _showNotSupportedDialog(
+                    AppStrings.audioCall,
+                    'Audio qo‘ng‘iroqlar uchun Agora RTC SDK va server kalitlari hali sozlanmagan.',
+                  );
+                  return;
+                }
                 context.read<CallBloc>().add(
                       OutgoingCallStarted(
                         peerName: widget.chat.title,
@@ -214,6 +240,13 @@ class _ConversationViewState extends State<_ConversationView> {
               padding: EdgeInsets.zero,
               minimumSize: const Size(32, 32),
               onPressed: () {
+                if (!AppConfig.useMockData) {
+                  _showNotSupportedDialog(
+                    AppStrings.videoCall,
+                    'Video qo‘ng‘iroqlar uchun Agora RTC SDK va server kalitlari hali sozlanmagan.',
+                  );
+                  return;
+                }
                 context.read<CallBloc>().add(
                       OutgoingCallStarted(
                         peerName: widget.chat.title,
@@ -324,9 +357,18 @@ class _ConversationViewState extends State<_ConversationView> {
                       }
                     },
                     onSendText: _sendText,
-                    onStartVoiceRecord: () => context
-                        .read<ConversationBloc>()
-                        .add(const VoiceRecordStarted()),
+                    onStartVoiceRecord: () {
+                      if (!AppConfig.useMockData) {
+                        _showNotSupportedDialog(
+                          AppStrings.voiceMessagePreview,
+                          'Ovozli xabar yozish va audio yuklash funksiyasi ilovada hali ulanmagan.',
+                        );
+                        return;
+                      }
+                      context
+                          .read<ConversationBloc>()
+                          .add(const VoiceRecordStarted());
+                    },
                   ),
               ],
             );

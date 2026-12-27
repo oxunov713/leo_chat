@@ -127,3 +127,12 @@ final class VoicePlaybackTicked extends ConversationEvent {
   @override
   List<Object?> get props => [progress];
 }
+
+final class ConversationRealtimeEventReceived extends ConversationEvent {
+  const ConversationRealtimeEventReceived(this.payload);
+
+  final Map<String, dynamic> payload;
+
+  @override
+  List<Object?> get props => [payload];
+}

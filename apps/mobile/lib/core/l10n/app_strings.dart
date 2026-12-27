@@ -44,7 +44,7 @@ class AppStrings {
   static const String emailLabel = 'Elektron pochta';
   static const String emailPlaceholder = 'ism@namuna.uz';
   static const String passwordLabel = 'Parol';
-  static const String passwordPlaceholder = 'Kamida 6 ta belgi';
+  static const String passwordPlaceholder = 'Kamida 10 ta belgi';
   static const String firstNameLabel = 'Ism';
   static const String firstNamePlaceholder = 'Masalan, Amir';
   static const String lastNameLabel = 'Familiya';
