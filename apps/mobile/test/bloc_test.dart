@@ -1,0 +1,91 @@
+import 'package:bloc_test/bloc_test.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:leo_chat/features/auth/data/repositories/mock_auth_repository.dart';
+import 'package:leo_chat/features/auth/domain/entities/auth_provider_type.dart';
+import 'package:leo_chat/features/auth/presentation/bloc/auth_bloc.dart';
+import 'package:leo_chat/features/auth/presentation/bloc/auth_event.dart';
+import 'package:leo_chat/features/auth/presentation/bloc/auth_state.dart';
+import 'package:leo_chat/features/chat_list/data/repositories/mock_chat_list_repository.dart';
+import 'package:leo_chat/features/chat_list/presentation/bloc/chat_list_bloc.dart';
+import 'package:leo_chat/features/chat_list/presentation/bloc/chat_list_event.dart';
+import 'package:leo_chat/features/chat_list/presentation/bloc/chat_list_state.dart';
+import 'package:leo_chat/features/conversation/data/repositories/mock_conversation_repository.dart';
+import 'package:leo_chat/features/conversation/presentation/bloc/conversation_bloc.dart';
+import 'package:leo_chat/features/conversation/presentation/bloc/conversation_event.dart';
+import 'package:leo_chat/features/conversation/presentation/bloc/conversation_state.dart';
+
+void main() {
+  group('AuthBloc', () {
+    blocTest<AuthBloc, AuthState>(
+      'emits authenticated when valid email & password are submitted',
+      build: () => AuthBloc(authRepository: MockAuthRepository()),
+      act: (bloc) => bloc.add(
+        const AuthSignInSubmitted(
+          email: 'amir@leochat.uz',
+          password: 'password123',
+        ),
+      ),
+      wait: const Duration(milliseconds: 550),
+      expect: () => [
+        isA<AuthState>().having((s) => s.isSubmitting, 'isSubmitting', true),
+        isA<AuthState>()
+            .having((s) => s.status, 'status', AuthStatus.authenticated)
+            .having((s) => s.isSubmitting, 'isSubmitting', false),
+      ],
+    );
+
+    blocTest<AuthBloc, AuthState>(
+      'emits errorMessage when unconfigured social provider is tapped',
+      build: () => AuthBloc(authRepository: MockAuthRepository()),
+      act: (bloc) => bloc.add(
+        const AuthProviderSignInRequested(AuthProviderType.google),
+      ),
+      wait: const Duration(milliseconds: 400),
+      expect: () => [
+        isA<AuthState>().having((s) => s.isSubmitting, 'isSubmitting', true),
+        isA<AuthState>()
+            .having((s) => s.status, 'status', AuthStatus.unauthenticated)
+            .having((s) => s.errorMessage, 'errorMessage', isNotNull),
+      ],
+    );
+  });
+
+  group('ChatListBloc', () {
+    blocTest<ChatListBloc, ChatListState>(
+      'loads chats and filters by search query',
+      build: () => ChatListBloc(chatListRepository: MockChatListRepository()),
+      act: (bloc) async {
+        bloc.add(const ChatListLoadRequested());
+        await Future<void>.delayed(const Duration(milliseconds: 350));
+        bloc.add(const ChatListSearchChanged('Madina'));
+      },
+      wait: const Duration(milliseconds: 400),
+      verify: (bloc) {
+        expect(bloc.state.status, ChatListStatus.loaded);
+        expect(bloc.state.filteredChats.length, 1);
+        expect(bloc.state.filteredChats.first.title, 'Madina Alimova');
+      },
+    );
+  });
+
+  group('ConversationBloc', () {
+    blocTest<ConversationBloc, ConversationState>(
+      'loads messages and sends a new text message',
+      build: () => ConversationBloc(
+        conversationRepository: MockConversationRepository(),
+      ),
+      act: (bloc) async {
+        bloc.add(
+          const ConversationLoadRequested(chatId: 'chat_1', isGroup: false),
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+        bloc.add(const ConversationTextSent('Salom!'));
+      },
+      wait: const Duration(milliseconds: 600),
+      verify: (bloc) {
+        expect(bloc.state.status, ConversationStatus.loaded);
+        expect(bloc.state.messages.last.text, 'Salom!');
+      },
+    );
+  });
+}

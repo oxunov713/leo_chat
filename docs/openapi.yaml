@@ -1,0 +1,729 @@
+openapi: 3.1.0
+info:
+  title: Leo Chat API
+  version: 0.1.0
+  description: REST contract for the Leo Chat Flutter client. Realtime event frames are in realtime-events.md.
+servers:
+  - url: http://localhost:8080/api/v1
+    description: Local development
+security:
+  - bearerAuth: []
+tags:
+  - name: Health
+  - name: Auth
+  - name: Profile
+  - name: Users
+  - name: Conversations
+  - name: Messages
+  - name: Media
+  - name: Calls
+paths:
+  /healthz:
+    get:
+      tags: [Health]
+      security: []
+      summary: Process liveness
+      responses:
+        '200':
+          description: Process is alive
+  /readyz:
+    get:
+      tags: [Health]
+      security: []
+      summary: Database readiness
+      responses:
+        '200': { description: API and database are ready }
+        '503': { description: Database is unavailable }
+  /auth/register:
+    post:
+      tags: [Auth]
+      security: []
+      summary: Register with email and password
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password, username, first_name]
+              properties:
+                email: { type: string, format: email }
+                password: { type: string, minLength: 10, maxLength: 256, writeOnly: true }
+                username: { $ref: '#/components/schemas/Username' }
+                first_name: { type: string, minLength: 1, maxLength: 80 }
+                last_name: { type: string, maxLength: 80 }
+      responses:
+        '201':
+          description: Account created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuthResponse' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+  /auth/login:
+    post:
+      tags: [Auth]
+      security: []
+      summary: Sign in with email and password
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string, format: email }
+                password: { type: string, writeOnly: true }
+      responses:
+        '200':
+          description: Signed in
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuthResponse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /auth/refresh:
+    post:
+      tags: [Auth]
+      security: []
+      summary: Rotate refresh token and issue a new access token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [refresh_token]
+              properties:
+                refresh_token: { type: string, writeOnly: true }
+      responses:
+        '200':
+          description: Tokens rotated
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuthResponse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /auth/logout:
+    post:
+      tags: [Auth]
+      summary: Revoke the current refresh session
+      responses:
+        '204': { description: Session revoked }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /auth/providers/{provider}:
+    post:
+      tags: [Auth]
+      security: []
+      summary: Sign in or register through a social identity provider
+      description: The server validates the provider token and never trusts client-supplied profile claims. Provider must be google, apple, facebook or telegram.
+      parameters:
+        - in: path
+          name: provider
+          required: true
+          schema: { type: string, enum: [google, apple, facebook, telegram] }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [provider_token]
+              properties:
+                provider_token: { type: string, writeOnly: true, description: ID token for OIDC providers; access token for Facebook }
+                nonce: { type: string, description: Required when the provider flow returns a nonce-bound token }
+                username: { $ref: '#/components/schemas/Username', description: Required only when a new identity cannot be assigned a username automatically }
+      responses:
+        '200':
+          description: Existing account signed in or new account created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuthResponse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /me:
+    get:
+      tags: [Profile]
+      summary: Get the current user's profile
+      responses:
+        '200':
+          description: Profile
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    patch:
+      tags: [Profile]
+      summary: Update profile fields
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              minProperties: 1
+              properties:
+                username: { $ref: '#/components/schemas/Username' }
+                first_name: { type: string, minLength: 1, maxLength: 80 }
+                last_name: { type: string, maxLength: 80 }
+                bio: { type: string, maxLength: 500 }
+                avatar_attachment_id: { type: [string, 'null'], format: uuid }
+      responses:
+        '200':
+          description: Updated profile
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+  /users/search:
+    get:
+      tags: [Users]
+      summary: Search people by username or name
+      parameters:
+        - in: query
+          name: q
+          required: true
+          schema: { type: string, minLength: 2, maxLength: 80 }
+        - in: query
+          name: limit
+          schema: { type: integer, minimum: 1, maximum: 50, default: 20 }
+      responses:
+        '200':
+          description: Matching profiles
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/User' }
+  /conversations:
+    get:
+      tags: [Conversations]
+      summary: List the current user's conversations
+      parameters:
+        - in: query
+          name: before
+          schema: { type: string, format: date-time }
+        - in: query
+          name: limit
+          schema: { type: integer, minimum: 1, maximum: 100, default: 30 }
+      responses:
+        '200':
+          description: Conversation page
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ConversationPage' }
+    post:
+      tags: [Conversations]
+      summary: Create a direct conversation or group
+      description: Direct conversations require exactly one other user and are idempotent. Group conversations require a title and at least one other member.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - type: object
+                  required: [kind, user_id]
+                  properties:
+                    kind: { const: direct }
+                    user_id: { type: string, format: uuid }
+                - type: object
+                  required: [kind, title, member_ids]
+                  properties:
+                    kind: { const: group }
+                    title: { type: string, minLength: 1, maxLength: 120 }
+                    member_ids:
+                      type: array
+                      minItems: 1
+                      maxItems: 499
+                      uniqueItems: true
+                      items: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Existing direct conversation returned
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Conversation' }
+        '201':
+          description: Conversation created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Conversation' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+  /conversations/{conversation_id}:
+    parameters:
+      - $ref: '#/components/parameters/ConversationID'
+    get:
+      tags: [Conversations]
+      summary: Get conversation details
+      responses:
+        '200':
+          description: Conversation
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Conversation' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [Conversations]
+      summary: Update group title or avatar
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              minProperties: 1
+              properties:
+                title: { type: string, minLength: 1, maxLength: 120 }
+                avatar_attachment_id: { type: [string, 'null'], format: uuid }
+      responses:
+        '200':
+          description: Updated conversation
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Conversation' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /conversations/{conversation_id}/members:
+    parameters:
+      - $ref: '#/components/parameters/ConversationID'
+    get:
+      tags: [Conversations]
+      summary: List conversation members
+      responses:
+        '200':
+          description: Member list
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/ConversationMember' }
+    post:
+      tags: [Conversations]
+      summary: Add members to a group
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [user_ids]
+              properties:
+                user_ids:
+                  type: array
+                  minItems: 1
+                  maxItems: 100
+                  uniqueItems: true
+                  items: { type: string, format: uuid }
+      responses:
+        '200': { description: Members added }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    delete:
+      tags: [Conversations]
+      summary: Remove a member from a group
+      parameters:
+        - in: query
+          name: user_id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '204': { description: Member removed }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /conversations/{conversation_id}/messages:
+    parameters:
+      - $ref: '#/components/parameters/ConversationID'
+    get:
+      tags: [Messages]
+      summary: Get message history, newest first
+      parameters:
+        - in: query
+          name: before
+          schema: { type: string, format: date-time }
+        - in: query
+          name: limit
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+      responses:
+        '200':
+          description: Message page
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MessagePage' }
+    post:
+      tags: [Messages]
+      summary: Send a text or audio message
+      description: The message is committed before a message.created event is broadcast over WebSocket.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [kind]
+              properties:
+                kind: { type: string, enum: [text, voice, audio] }
+                body: { type: [string, 'null'], maxLength: 10000 }
+                reply_to_message_id: { type: [string, 'null'], format: uuid }
+                forwarded_from_message_id: { type: [string, 'null'], format: uuid }
+                attachment_id: { type: [string, 'null'], format: uuid }
+      responses:
+        '201':
+          description: Message created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Message' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+  /conversations/{conversation_id}/read:
+    parameters:
+      - $ref: '#/components/parameters/ConversationID'
+    post:
+      tags: [Messages]
+      summary: Advance the current member's read cursor
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [through_message_id]
+              properties:
+                through_message_id: { type: string, format: uuid }
+      responses:
+        '204': { description: Read cursor advanced; a receipt event is broadcast }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /messages/{message_id}:
+    parameters:
+      - in: path
+        name: message_id
+        required: true
+        schema: { type: string, format: uuid }
+    patch:
+      tags: [Messages]
+      summary: Edit the current user's text message
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [body]
+              properties:
+                body: { type: string, minLength: 1, maxLength: 10000 }
+      responses:
+        '200':
+          description: Edited message
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Message' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    delete:
+      tags: [Messages]
+      summary: Delete a message for the current user or everyone
+      parameters:
+        - in: query
+          name: scope
+          required: true
+          schema: { type: string, enum: [me, everyone] }
+      responses:
+        '204': { description: Message deletion recorded and broadcast }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /messages/{message_id}/pin:
+    parameters:
+      - in: path
+        name: message_id
+        required: true
+        schema: { type: string, format: uuid }
+    put:
+      tags: [Messages]
+      summary: Pin a message in its conversation
+      responses:
+        '204': { description: Message pinned and event broadcast }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    delete:
+      tags: [Messages]
+      summary: Unpin a message
+      responses:
+        '204': { description: Message unpinned and event broadcast }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /media/audio:
+    post:
+      tags: [Media]
+      summary: Upload a voice note or audio file
+      description: Upload is authenticated and size-limited by server configuration. Returns metadata; the raw storage key is never exposed.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file, duration_ms]
+              properties:
+                file: { type: string, format: binary }
+                duration_ms: { type: integer, minimum: 0 }
+      responses:
+        '201':
+          description: Attachment stored
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Attachment' }
+        '413': { description: Upload too large }
+        '415': { description: Unsupported media type }
+  /media/{attachment_id}:
+    get:
+      tags: [Media]
+      summary: Stream an audio attachment the current user may access
+      parameters:
+        - in: path
+          name: attachment_id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200': { description: Audio bytes }
+        '206': { description: Partial audio bytes for range requests }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /calls:
+    post:
+      tags: [Calls]
+      summary: Start an audio or video call for a conversation
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [conversation_id, media_kind]
+              properties:
+                conversation_id: { type: string, format: uuid }
+                media_kind: { type: string, enum: [audio, video] }
+      responses:
+        '201':
+          description: Call created; call.incoming is broadcast to other conversation members
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Call' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /calls/{call_id}/accept:
+    post:
+      tags: [Calls]
+      summary: Accept an incoming call
+      parameters:
+        - in: path
+          name: call_id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Call accepted
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Call' }
+  /calls/{call_id}/decline:
+    post:
+      tags: [Calls]
+      summary: Decline an incoming call
+      parameters:
+        - in: path
+          name: call_id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '204': { description: Call declined }
+  /calls/{call_id}/end:
+    post:
+      tags: [Calls]
+      summary: Leave or end a call
+      parameters:
+        - in: path
+          name: call_id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '204': { description: Participant left or call ended }
+  /calls/{call_id}/token:
+    post:
+      tags: [Calls]
+      summary: Create a short-lived Agora RTC token for the current participant
+      parameters:
+        - in: path
+          name: call_id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Ephemeral provider token
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [provider, app_id, channel, uid, token, expires_at]
+                properties:
+                  provider: { const: agora }
+                  app_id: { type: string }
+                  channel: { type: string }
+                  uid: { type: integer, minimum: 1 }
+                  token: { type: string, writeOnly: true }
+                  expires_at: { type: string, format: date-time }
+        '503': { description: Agora is not configured }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  parameters:
+    ConversationID:
+      in: path
+      name: conversation_id
+      required: true
+      schema: { type: string, format: uuid }
+  responses:
+    Unauthorized:
+      description: Missing or invalid authentication
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/APIError' }
+    Forbidden:
+      description: Not permitted for this account or conversation
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/APIError' }
+    NotFound:
+      description: Resource not found or not accessible
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/APIError' }
+    Conflict:
+      description: Username, email or provider identity is already in use
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/APIError' }
+    ValidationError:
+      description: Request did not pass validation
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/APIError' }
+  schemas:
+    Username:
+      type: string
+      pattern: '^[A-Za-z0-9_]{3,32}$'
+    User:
+      type: object
+      required: [id, username, first_name, last_name, bio, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        username: { $ref: '#/components/schemas/Username' }
+        first_name: { type: string }
+        last_name: { type: string }
+        bio: { type: string }
+        avatar_url: { type: [string, 'null'], format: uri }
+        created_at: { type: string, format: date-time }
+    AuthResponse:
+      type: object
+      required: [access_token, refresh_token, token_type, expires_in, user]
+      properties:
+        access_token: { type: string, writeOnly: true }
+        refresh_token: { type: string, writeOnly: true }
+        token_type: { const: Bearer }
+        expires_in: { type: integer, description: Access-token lifetime in seconds }
+        user: { $ref: '#/components/schemas/User' }
+    ConversationMember:
+      type: object
+      required: [user, role, joined_at]
+      properties:
+        user: { $ref: '#/components/schemas/User' }
+        role: { type: string, enum: [owner, admin, member] }
+        joined_at: { type: string, format: date-time }
+        last_read_message_id: { type: [string, 'null'], format: uuid }
+    Conversation:
+      type: object
+      required: [id, kind, members, created_at, unread_count]
+      properties:
+        id: { type: string, format: uuid }
+        kind: { type: string, enum: [direct, group] }
+        title: { type: [string, 'null'] }
+        avatar_url: { type: [string, 'null'], format: uri }
+        created_by: { type: string, format: uuid }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+        unread_count: { type: integer, minimum: 0 }
+        members:
+          type: array
+          items: { $ref: '#/components/schemas/ConversationMember' }
+        last_message: { oneOf: [{ $ref: '#/components/schemas/Message' }, { type: 'null' }] }
+    ConversationPage:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/Conversation' }
+        next_cursor: { type: [string, 'null'] }
+    Message:
+      type: object
+      required: [id, conversation_id, sender, kind, created_at, is_edited, is_deleted]
+      properties:
+        id: { type: string, format: uuid }
+        conversation_id: { type: string, format: uuid }
+        sender: { $ref: '#/components/schemas/User' }
+        kind: { type: string, enum: [text, voice, audio, system] }
+        body: { type: [string, 'null'] }
+        reply_to_message_id: { type: [string, 'null'], format: uuid }
+        forwarded_from_message_id: { type: [string, 'null'], format: uuid }
+        attachment: { oneOf: [{ $ref: '#/components/schemas/Attachment' }, { type: 'null' }] }
+        created_at: { type: string, format: date-time }
+        edited_at: { type: [string, 'null'], format: date-time }
+        is_edited: { type: boolean }
+        is_deleted: { type: boolean }
+        pinned: { type: boolean }
+        read_by:
+          type: array
+          items: { type: string, format: uuid }
+    MessagePage:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/Message' }
+        next_cursor: { type: [string, 'null'] }
+    Attachment:
+      type: object
+      required: [id, file_name, content_type, byte_size, url, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        file_name: { type: string }
+        content_type: { type: string }
+        byte_size: { type: integer, minimum: 1 }
+        duration_ms: { type: [integer, 'null'], minimum: 0 }
+        url: { type: string, format: uri }
+        created_at: { type: string, format: date-time }
+    Call:
+      type: object
+      required: [id, conversation_id, initiated_by, media_kind, status, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        conversation_id: { type: string, format: uuid }
+        initiated_by: { type: string, format: uuid }
+        media_kind: { type: string, enum: [audio, video] }
+        status: { type: string, enum: [ringing, active, ended, missed, declined] }
+        created_at: { type: string, format: date-time }
+        answered_at: { type: [string, 'null'], format: date-time }
+        ended_at: { type: [string, 'null'], format: date-time }
+    APIError:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string }
+            message: { type: string }
+            request_id: { type: [string, 'null'] }

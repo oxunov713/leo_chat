@@ -1,0 +1,55 @@
+import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+
+import '../../../../core/l10n/app_strings.dart';
+import '../../../../core/theme/app_colors.dart';
+import '../../../../core/widgets/ios_empty_state.dart';
+import '../../domain/entities/call_types.dart';
+import '../bloc/call_bloc.dart';
+import '../bloc/call_event.dart';
+
+/// Calls tab allowing users to preview incoming/outgoing audio & video calls.
+class CallsTabScreen extends StatelessWidget {
+  const CallsTabScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final background =
+        CupertinoDynamicColor.resolve(AppColors.background, context);
+
+    return CupertinoPageScaffold(
+      backgroundColor: background,
+      navigationBar: CupertinoNavigationBar(
+        middle: const Text(AppStrings.callsTitle),
+        trailing: CupertinoButton(
+          padding: EdgeInsets.zero,
+          onPressed: () {
+            context.read<CallBloc>().add(
+                  const OutgoingCallStarted(
+                    peerName: 'Madina Alimova',
+                    type: CallType.video,
+                  ),
+                );
+          },
+          child: const Icon(CupertinoIcons.videocam),
+        ),
+      ),
+      child: SafeArea(
+        child: IosEmptyState(
+          icon: CupertinoIcons.phone,
+          title: AppStrings.callsEmptyTitle,
+          subtitle: AppStrings.callsEmptySubtitle,
+          actionLabel: AppStrings.simulateIncomingCall,
+          onAction: () {
+            context.read<CallBloc>().add(
+                  const IncomingCallReceived(
+                    peerName: 'Madina Alimova',
+                    type: CallType.audio,
+                  ),
+                );
+          },
+        ),
+      ),
+    );
+  }
+}

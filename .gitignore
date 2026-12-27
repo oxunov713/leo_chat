@@ -1,0 +1,22 @@
+.env
+.env.*
+!.env.example
+backend/data/
+
+# IDE and local tool state
+.idea/
+.vscode/
+
+# Flutter and Android/iOS generated files
+**/.dart_tool/
+**/build/
+**/android/local.properties
+**/ios/Flutter/Generated.xcconfig
+**/ios/Flutter/flutter_export_environment.sh
+**/ios/Pods/
+**/ios/.symlinks/
+
+# Node and Go build artifacts
+**/node_modules/
+backend/bin/
+backend/*.exe
