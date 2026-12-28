@@ -44,16 +44,18 @@ flutter test
 
 ## Build-Time Configuration
 
-Google provider login is wired to the Go backend. Other repositories remain in preview mode. Do not put OAuth secrets in Flutter or pass them as dart defines.
+Google and Telegram sign-in/register use the Go backend when `USE_MOCK_DATA=false`. Google ID tokens and Telegram OIDC credentials are verified by the backend; native Telegram uses PKCE and the backend exchanges the authorization code with Telegram. Never put provider client secrets in Flutter or pass them as dart defines.
 
 For an Android emulator, run from this directory:
 
 ```powershell
-flutter run --dart-define=USE_MOCK_DATA=false --dart-define=API_BASE_URL=http://10.0.2.2:8080 --dart-define=WS_BASE_URL=ws://10.0.2.2:8080/api/v1/realtime --dart-define=GOOGLE_CLIENT_ID=YOUR_WEB_OAUTH_CLIENT_ID
+flutter run --dart-define=USE_MOCK_DATA=false --dart-define=API_BASE_URL=http://10.0.2.2:8080 --dart-define=WS_BASE_URL=ws://10.0.2.2:8080/api/v1/realtime --dart-define=GOOGLE_CLIENT_ID=YOUR_WEB_OAUTH_CLIENT_ID --dart-define=TELEGRAM_BOT_ID=YOUR_TELEGRAM_CLIENT_ID
 ```
 
-`GOOGLE_CLIENT_ID` is the public Web OAuth client ID. Android OAuth credentials must also register package `uz.leochat.leo_chat` with the local debug SHA-1. For iOS, provide `GOOGLE_IOS_CLIENT_ID` and register the iOS URL scheme from that client in `ios/Runner/Info.plist`.
+`GOOGLE_CLIENT_ID` is the public Web OAuth client ID and must also be set as backend `GOOGLE_CLIENT_ID`. Android OAuth credentials must register package `uz.leochat.leo_chat` with the local debug SHA-1. For iOS, provide `GOOGLE_IOS_CLIENT_ID` and register the iOS URL scheme from that client in `ios/Runner/Info.plist`.
+
+Set backend `TELEGRAM_CLIENT_ID` and `TELEGRAM_CLIENT_SECRET` from Telegram Login in `@BotFather`; `TELEGRAM_BOT_ID` is the public client ID used by Flutter and must match. Register `leochat://telegram-auth` as a redirect URI and authorize the web app origin in BotFather. See `backend/DEPLOY.md` for deployment setup.
 
 For an iOS simulator, use `http://localhost:8080` and `ws://localhost:8080/api/v1/realtime` as the API and WebSocket URLs. A physical phone needs the computer's LAN IP instead of `localhost`.
 
-`USE_MOCK_DATA` defaults to `true`. Setting it to `false` switches auth to the Google repository; email/password, profile, chats, messages, and calls still use mock repositories.
+`USE_MOCK_DATA` defaults to `false`, using the real backend repositories for auth and the app’s other API features. Set it to `true` only for local UI previews and tests; mock mode does not perform social sign-in.

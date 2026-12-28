@@ -208,6 +208,11 @@ class ApiClient {
         if (err is Map<String, dynamic>) {
           code = err['code'] as String?;
           message = err['message'] as String?;
+        } else if (err is String && err.isNotEmpty) {
+          message = err;
+        } else {
+          code = decoded['code'] as String?;
+          message = decoded['message'] as String?;
         }
       }
     } catch (_) {
@@ -216,7 +221,7 @@ class ApiClient {
 
     if (response.statusCode == 401) {
       return UnauthorizedFailure(
-        message ?? 'Elektron pochta, parol yoki token noto‘g‘ri.',
+        message ?? _fallbackResponseMessage(response, '401 ruxsat rad etildi.'),
         code: code,
       );
     }
@@ -227,9 +232,19 @@ class ApiClient {
       );
     }
     return ApiFailure(
-      message ?? 'Server xatosi (${response.statusCode}).',
+      message ??
+          _fallbackResponseMessage(
+            response,
+            'Server xatosi (${response.statusCode}).',
+          ),
       code: code,
       statusCode: response.statusCode,
     );
+  }
+
+  String _fallbackResponseMessage(http.Response response, String fallback) {
+    final body = response.body.trim();
+    if (body.isEmpty || body.startsWith('<')) return fallback;
+    return body.length <= 240 ? body : '${body.substring(0, 240)}…';
   }
 }

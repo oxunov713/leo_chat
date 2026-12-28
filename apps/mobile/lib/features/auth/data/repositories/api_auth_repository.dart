@@ -21,8 +21,8 @@ class ApiAuthRepository implements AuthRepository {
     required ApiClient apiClient,
     required this._tokenStorage,
     required RealtimeService realtimeService,
-  })  : _api = apiClient,
-        _realtime = realtimeService;
+  }) : _api = apiClient,
+       _realtime = realtimeService;
 
   final ApiClient _api;
   final TokenStorage _tokenStorage;
@@ -43,44 +43,58 @@ class ApiAuthRepository implements AuthRepository {
   Future<void> initializeProviders() async {
     if (_googleInitialized || AppConfig.googleClientId.isEmpty) return;
 
+    debugPrint(
+      '[GoogleAuth] Initializing Google Sign-In; platform=${kIsWeb ? 'web' : 'native'}, '
+      'clientId=${AppConfig.googleClientId}',
+    );
+
     await GoogleSignIn.instance.initialize(
       clientId: kIsWeb
           ? AppConfig.googleClientId
           : (AppConfig.googleIosClientId.isEmpty
-              ? null
-              : AppConfig.googleIosClientId),
+                ? null
+                : AppConfig.googleIosClientId),
       serverClientId: kIsWeb ? null : AppConfig.googleClientId,
     );
     _googleInitialized = true;
 
     // On Web, GIS rendered button emits sign-in results via authenticationEvents.
     if (!GoogleSignIn.instance.supportsAuthenticate()) {
-      _googleEventSub ??=
-          GoogleSignIn.instance.authenticationEvents.listen((event) async {
-        if (event is GoogleSignInAuthenticationEventSignIn) {
-          final idToken = event.user.authentication.idToken;
-          if (idToken == null || idToken.isEmpty) {
-            _externalErrorController.add(
-              'Google ID token olinmadi. OAuth sozlamalarini tekshiring.',
-            );
-            return;
+      _googleEventSub ??= GoogleSignIn.instance.authenticationEvents.listen(
+        (event) async {
+          if (event is GoogleSignInAuthenticationEventSignIn) {
+            final idToken = event.user.authentication.idToken;
+            if (idToken == null || idToken.isEmpty) {
+              _externalErrorController.add(
+                'Google ID token olinmadi. OAuth sozlamalarini tekshiring.',
+              );
+              return;
+            }
+            try {
+              final user = await _postProviderToken(
+                provider: 'google',
+                providerToken: idToken,
+                email: event.user.email,
+              );
+              _externalSignInController.add(user);
+            } on AppFailure catch (e) {
+              _externalErrorController.add(e.message);
+            } catch (error) {
+              _externalErrorController.add(
+                'Google javobini qayta ishlashda xatolik: ${error.runtimeType}.',
+              );
+            }
           }
-          try {
-            final user = await _postProviderToken(
-              provider: 'google',
-              providerToken: idToken,
-              email: event.user.email,
-            );
-            _externalSignInController.add(user);
-          } on AppFailure catch (e) {
-            _externalErrorController.add(e.message);
-          } catch (_) {
-            _externalErrorController.add(AppStrings.unknownError);
-          }
-        }
-      }, onError: (_) {
-        _externalErrorController.add('Google orqali kirishda xatolik yuz berdi.');
-      });
+        },
+        onError: (Object error, StackTrace stackTrace) {
+          debugPrint('[GoogleAuth] Authentication event stream error: $error');
+          debugPrintStack(
+            label: '[GoogleAuth] Authentication event stream stack',
+            stackTrace: stackTrace,
+          );
+          _externalErrorController.add('Google SDK xatosi: $error');
+        },
+      );
     }
   }
 
@@ -116,10 +130,7 @@ class ApiAuthRepository implements AuthRepository {
     final data = await _api.post(
       '/auth/login',
       authenticated: false,
-      body: {
-        'email': trimmedEmail,
-        'password': password,
-      },
+      body: {'email': trimmedEmail, 'password': password},
     ) as Map<String, dynamic>;
 
     return _persistAuthResponse(data, email: trimmedEmail);
@@ -180,7 +191,9 @@ class ApiAuthRepository implements AuthRepository {
             'Web brauzerda yuqoridagi Google tugmasidan foydalaning.',
           );
         }
+        debugPrint('[GoogleAuth] Starting authenticate()');
         final account = await GoogleSignIn.instance.authenticate();
+        debugPrint('[GoogleAuth] Google account returned; requesting ID token');
         final idToken = account.authentication.idToken;
         if (idToken == null || idToken.isEmpty) {
           throw const UnauthorizedFailure(
@@ -215,7 +228,10 @@ class ApiAuthRepository implements AuthRepository {
         final verifier = credential.codeVerifier;
         final redirectUri = credential.redirectUri;
         final nonce = credential.nonce;
-        if (code == null || verifier == null || redirectUri == null || nonce == null) {
+        if (code == null ||
+            verifier == null ||
+            redirectUri == null ||
+            nonce == null) {
           throw const UnauthorizedFailure(
             'Telegram login javobi to‘liq emas. Qayta urinib ko‘ring.',
           );
@@ -280,9 +296,23 @@ class ApiAuthRepository implements AuthRepository {
     Map<String, dynamic> data, {
     required String email,
   }) async {
-    final userMap = data['user'] as Map<String, dynamic>;
-    final accessToken = data['access_token'] as String;
-    final refreshToken = data['refresh_token'] as String;
+    final userValue = data['user'];
+    final accessValue = data['access_token'];
+    final refreshValue = data['refresh_token'];
+    if (userValue is! Map<String, dynamic> ||
+        accessValue is! String ||
+        accessValue.isEmpty ||
+        refreshValue is! String ||
+        refreshValue.isEmpty ||
+        userValue['id'] is! String) {
+      throw const ApiFailure(
+        'Server login javobida foydalanuvchi yoki token ma’lumoti yetishmayapti.',
+        code: 'invalid_auth_response',
+      );
+    }
+    final userMap = userValue;
+    final accessToken = accessValue;
+    final refreshToken = refreshValue;
     final userId = userMap['id'] as String;
 
     await _tokenStorage.saveSession(

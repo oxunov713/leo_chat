@@ -9,6 +9,7 @@ import 'core/widgets/ios_loading_state.dart';
 import 'features/auth/presentation/bloc/auth_bloc.dart';
 import 'features/auth/presentation/bloc/auth_event.dart';
 import 'features/auth/presentation/bloc/auth_state.dart';
+import 'features/auth/domain/repositories/auth_repository.dart';
 import 'features/auth/presentation/screens/welcome_screen.dart';
 import 'features/call/domain/entities/call_types.dart';
 import 'features/call/presentation/bloc/call_bloc.dart';
@@ -19,7 +20,9 @@ import 'features/chat_list/presentation/bloc/chat_list_bloc.dart';
 import 'features/profile/presentation/bloc/profile_bloc.dart';
 
 class LeoChatApp extends StatelessWidget {
-  const LeoChatApp({super.key});
+  const LeoChatApp({super.key, this.authRepository});
+
+  final AuthRepository? authRepository;
 
   @override
   Widget build(BuildContext context) {
@@ -28,7 +31,7 @@ class LeoChatApp extends StatelessWidget {
         BlocProvider(
           create: (_) {
             final authBloc = AuthBloc(
-              authRepository: ServiceLocator.authRepository,
+              authRepository: authRepository ?? ServiceLocator.authRepository,
             )..add(const AuthCheckRequested());
             ServiceLocator.apiClient.onSessionExpired = () {
               authBloc.add(const AuthSignOutRequested());

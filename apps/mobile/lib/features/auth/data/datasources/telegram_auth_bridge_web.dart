@@ -16,7 +16,7 @@ external void _telegramLoginAuth(
 @anonymous
 extension type _TelegramAuthOptions._(JSObject _) implements JSObject {
   external factory _TelegramAuthOptions({
-    @JS('client_id') required String clientId,
+    @JS('client_id') required int clientId,
     String? nonce,
   });
 }
@@ -34,41 +34,56 @@ extension type _TelegramAuthResult._(JSObject _) implements JSObject {
 Future<TelegramAuthCredential> obtainTelegramCredential({
   required String clientId,
 }) async {
+  final numericClientId = int.tryParse(clientId.trim());
+  if (numericClientId == null || numericClientId <= 0) {
+    throw const NotConfiguredFailure(
+      'Telegram client ID raqam bo‘lishi kerak. BotFather sozlamasini tekshiring.',
+    );
+  }
+
   final completer = Completer<TelegramAuthCredential>();
   final nonce = _randomUrlSafe(24);
 
   try {
     final options = _TelegramAuthOptions(
-      clientId: clientId,
+      clientId: numericClientId,
       nonce: nonce,
     );
 
     final callback = ((JSAny? rawResult) {
       if (completer.isCompleted) return;
-      if (rawResult == null) {
+      try {
+        if (rawResult == null) {
+          completer.completeError(
+            const UnauthorizedFailure('Telegram orqali kirish bekor qilindi.'),
+          );
+          return;
+        }
+        final result = rawResult as _TelegramAuthResult;
+        final error = result.error;
+        if (error != null && error.isNotEmpty) {
+          completer.completeError(
+            UnauthorizedFailure('Telegram xatosi: $error'),
+          );
+          return;
+        }
+        final token = result.idToken;
+        if (token == null || token.isEmpty) {
+          completer.completeError(
+            const UnauthorizedFailure(
+              'Telegram ID token olinmadi. BotFather sozlamalarini tekshiring.',
+            ),
+          );
+          return;
+        }
+        completer.complete(TelegramAuthCredential.idToken(token, nonce: nonce));
+      } catch (error) {
         completer.completeError(
-          const UnauthorizedFailure('Telegram orqali kirish bekor qilindi.'),
-        );
-        return;
-      }
-      final result = rawResult as _TelegramAuthResult;
-      final error = result.error;
-      if (error != null && error.isNotEmpty) {
-        completer.completeError(
-          UnauthorizedFailure('Telegram xatosi: $error'),
-        );
-        return;
-      }
-      final token = result.idToken;
-      if (token == null || token.isEmpty) {
-        completer.completeError(
-          const UnauthorizedFailure(
-            'Telegram ID token olinmadi. BotFather sozlamalarini tekshiring.',
+          NetworkFailure(
+            'Telegram javobini o‘qib bo‘lmadi: ${error.runtimeType}.',
           ),
         );
-        return;
       }
-      completer.complete(TelegramAuthCredential.idToken(token, nonce: nonce));
     }).toJS;
 
     _telegramLoginAuth(options, callback);
@@ -83,7 +98,7 @@ Future<TelegramAuthCredential> obtainTelegramCredential({
   }
 
   return completer.future.timeout(
-    const Duration(minutes: 2),
+    const Duration(seconds: 45),
     onTimeout: () => throw const UnauthorizedFailure(
       'Telegram orqali kirish vaqti tugadi.',
     ),

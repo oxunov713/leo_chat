@@ -1,6 +1,8 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:google_sign_in/google_sign_in.dart';
 
 import '../../../../core/error/app_failure.dart';
 import '../../../../core/l10n/app_strings.dart';
@@ -45,15 +47,19 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
         emit(state.copyWith(status: AuthStatus.unauthenticated));
       }
     } on AppFailure catch (e) {
-      emit(state.copyWith(
-        status: AuthStatus.unauthenticated,
-        errorMessage: e.message,
-      ));
+      emit(
+        state.copyWith(
+          status: AuthStatus.unauthenticated,
+          errorMessage: e.message,
+        ),
+      );
     } catch (_) {
-      emit(state.copyWith(
-        status: AuthStatus.unauthenticated,
-        errorMessage: AppStrings.unknownError,
-      ));
+      emit(
+        state.copyWith(
+          status: AuthStatus.unauthenticated,
+          errorMessage: AppStrings.unknownError,
+        ),
+      );
     }
   }
 
@@ -67,23 +73,29 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
         email: event.email,
         password: event.password,
       );
-      emit(state.copyWith(
-        status: AuthStatus.authenticated,
-        user: user,
-        isSubmitting: false,
-      ));
+      emit(
+        state.copyWith(
+          status: AuthStatus.authenticated,
+          user: user,
+          isSubmitting: false,
+        ),
+      );
     } on AppFailure catch (e) {
-      emit(state.copyWith(
-        status: AuthStatus.unauthenticated,
-        errorMessage: e.message,
-        isSubmitting: false,
-      ));
+      emit(
+        state.copyWith(
+          status: AuthStatus.unauthenticated,
+          errorMessage: e.message,
+          isSubmitting: false,
+        ),
+      );
     } catch (_) {
-      emit(state.copyWith(
-        status: AuthStatus.unauthenticated,
-        errorMessage: AppStrings.unknownError,
-        isSubmitting: false,
-      ));
+      emit(
+        state.copyWith(
+          status: AuthStatus.unauthenticated,
+          errorMessage: AppStrings.unknownError,
+          isSubmitting: false,
+        ),
+      );
     }
   }
 
@@ -100,23 +112,29 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
         lastName: event.lastName,
         username: event.username,
       );
-      emit(state.copyWith(
-        status: AuthStatus.authenticated,
-        user: user,
-        isSubmitting: false,
-      ));
+      emit(
+        state.copyWith(
+          status: AuthStatus.authenticated,
+          user: user,
+          isSubmitting: false,
+        ),
+      );
     } on AppFailure catch (e) {
-      emit(state.copyWith(
-        status: AuthStatus.unauthenticated,
-        errorMessage: e.message,
-        isSubmitting: false,
-      ));
+      emit(
+        state.copyWith(
+          status: AuthStatus.unauthenticated,
+          errorMessage: e.message,
+          isSubmitting: false,
+        ),
+      );
     } catch (_) {
-      emit(state.copyWith(
-        status: AuthStatus.unauthenticated,
-        errorMessage: AppStrings.unknownError,
-        isSubmitting: false,
-      ));
+      emit(
+        state.copyWith(
+          status: AuthStatus.unauthenticated,
+          errorMessage: AppStrings.unknownError,
+          isSubmitting: false,
+        ),
+      );
     }
   }
 
@@ -127,23 +145,51 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
     emit(state.copyWith(isSubmitting: true, clearError: true));
     try {
       final user = await _authRepository.signInWithProvider(event.provider);
-      emit(state.copyWith(
-        status: AuthStatus.authenticated,
-        user: user,
-        isSubmitting: false,
-      ));
+      emit(
+        state.copyWith(
+          status: AuthStatus.authenticated,
+          user: user,
+          isSubmitting: false,
+        ),
+      );
     } on AppFailure catch (e) {
-      emit(state.copyWith(
-        status: AuthStatus.unauthenticated,
-        errorMessage: e.message,
-        isSubmitting: false,
-      ));
-    } catch (_) {
-      emit(state.copyWith(
-        status: AuthStatus.unauthenticated,
-        errorMessage: AppStrings.unknownError,
-        isSubmitting: false,
-      ));
+      emit(
+        state.copyWith(
+          status: AuthStatus.unauthenticated,
+          errorMessage: e.message,
+          isSubmitting: false,
+        ),
+      );
+    } on GoogleSignInException catch (error, stackTrace) {
+      debugPrint(
+        '[GoogleAuth] GoogleSignInException: '
+        'code=${error.code}, description=${error.description}, error=$error',
+      );
+      debugPrintStack(
+        label: '[GoogleAuth] Google sign-in stack',
+        stackTrace: stackTrace,
+      );
+      emit(
+        state.copyWith(
+          status: AuthStatus.unauthenticated,
+          errorMessage:
+              'Google sign-in failed: ${error.code} — ${error.description ?? error.toString()}',
+          isSubmitting: false,
+        ),
+      );
+    } catch (error, stackTrace) {
+      debugPrint('[GoogleAuth] Provider login exception: $error');
+      debugPrintStack(
+        label: '[GoogleAuth] Provider login stack',
+        stackTrace: stackTrace,
+      );
+      emit(
+        state.copyWith(
+          status: AuthStatus.unauthenticated,
+          errorMessage: 'Provider login xatosi: $error. Qayta urinib ko‘ring.',
+          isSubmitting: false,
+        ),
+      );
     }
   }
 
@@ -163,23 +209,27 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
     AuthExternalSignInSucceeded event,
     Emitter<AuthState> emit,
   ) {
-    emit(state.copyWith(
-      status: AuthStatus.authenticated,
-      user: event.user,
-      isSubmitting: false,
-      clearError: true,
-    ));
+    emit(
+      state.copyWith(
+        status: AuthStatus.authenticated,
+        user: event.user,
+        isSubmitting: false,
+        clearError: true,
+      ),
+    );
   }
 
   void _onExternalErrorOccurred(
     AuthExternalErrorOccurred event,
     Emitter<AuthState> emit,
   ) {
-    emit(state.copyWith(
-      status: AuthStatus.unauthenticated,
-      errorMessage: event.message,
-      isSubmitting: false,
-    ));
+    emit(
+      state.copyWith(
+        status: AuthStatus.unauthenticated,
+        errorMessage: event.message,
+        isSubmitting: false,
+      ),
+    );
   }
 
   @override
