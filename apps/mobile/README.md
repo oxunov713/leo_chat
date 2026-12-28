@@ -54,7 +54,7 @@ flutter run --dart-define=USE_MOCK_DATA=false --dart-define=API_BASE_URL=http://
 
 `GOOGLE_CLIENT_ID` is the public Web OAuth client ID and must also be set as backend `GOOGLE_CLIENT_ID`. Android OAuth credentials must register package `uz.leochat.leo_chat` with the local debug SHA-1. For iOS, provide `GOOGLE_IOS_CLIENT_ID` and register the iOS URL scheme from that client in `ios/Runner/Info.plist`.
 
-Set backend `TELEGRAM_CLIENT_ID` and `TELEGRAM_CLIENT_SECRET` from Telegram Login in `@BotFather`; `TELEGRAM_BOT_ID` is the public client ID used by Flutter and must match. Register `leochat://telegram-auth` as a redirect URI and authorize the web app origin in BotFather. See `backend/DEPLOY.md` for deployment setup.
+Set backend `TELEGRAM_CLIENT_ID` and `TELEGRAM_CLIENT_SECRET` from Telegram Login in `@BotFather`; `TELEGRAM_BOT_ID` is the public client ID used by Flutter and must match. Register `leochat://telegram-auth` as the native redirect URI. In BotFather, add `https://leochatt.netlify.app` as an allowed website origin and `https://leochatt.netlify.app/` as the web redirect URI. See `backend/DEPLOY.md` for deployment setup.
 
 For an iOS simulator, use `http://localhost:8080` and `ws://localhost:8080/api/v1/realtime` as the API and WebSocket URLs. A physical phone needs the computer's LAN IP instead of `localhost`.
 
