@@ -277,6 +277,7 @@ class _ConversationViewState extends State<_ConversationView> {
                 ],
               ),
               BlocBuilder<ConversationBloc, ConversationState>(
+                bloc: context.read<ConversationBloc>(),
                 buildWhen: (previous, current) =>
                     previous.members != current.members,
                 builder: (context, state) => Text(
