@@ -1,6 +1,6 @@
 ﻿# Loyiha holati
 
-Oxirgi ko‘rib chiqish: 2026-12-29. Versiya: `1.0.6+7`.
+Oxirgi ko‘rib chiqish: 2026-12-29. Versiya: `1.0.7+8`.
 
 ## Hozir mavjud
 
@@ -9,7 +9,7 @@ Oxirgi ko‘rib chiqish: 2026-12-29. Versiya: `1.0.6+7`.
 - **Boshqa foydalanuvchi profili:** Shaxsiy suhbat sarlavhasidan va guruh a’zolari ro‘yxatidan `PeerProfileScreen` ochiladi (`username`, `bio`, onlayn/last-seen holati, qo‘ng‘iroq yoki to‘g‘ridan-to‘g‘ri chat boshlash).
 - **Realtime WebSocket (Mobile & Web):** Native ilovalar `Authorization: Bearer` orqali, Web mijoz esa `POST /api/v1/realtime/ticket` dan olingan bir martalik `?ticket=` orqali `/api/v1/realtime` ga ulanadi.
 - **Media (Cloudflare R2 + lokal fallback):** `backend/internal/media/store.go` R2 env’lari berilganda Cloudflare R2 ga yozadi/o‘qiydi; bo‘lmasa `MEDIA_DIR` ga saqlaydi.
-- **Qo‘ng‘iroqlar (LiveKit) va ruxsatlar:** `ApiCallRepository` va `CallBloc` `/api/v1/calls*` va `livekit_client` bilan ulangan; Android (`AndroidManifest.xml`), iOS (`Info.plist`) va Web (`_headers` `Permissions-Policy`) mikrofon/kamera ruxsatlari qo‘shilgan; `CallBloc` xatoliklari `CupertinoAlertDialog` orqali ko‘rsatiladi va `ActiveCallScreen` `VideoTrackRenderer` bilan ishlaydi (`LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` sozlanganda).
+- **Qo‘ng‘iroqlar (LiveKit) va ruxsatlar:** `ApiCallRepository` va `CallBloc` `/api/v1/calls*` va `livekit_client` bilan ulangan (`000004_livekit_call_provider.up.sql` migratsiyasi bilan); Android (`AndroidManifest.xml`), iOS (`Info.plist`) va Web (`_headers` `Permissions-Policy`) mikrofon/kamera ruxsatlari qo‘shilgan; `CallBloc` xatoliklari `CupertinoAlertDialog` orqali ko‘rsatiladi va `ActiveCallScreen` `VideoTrackRenderer` bilan ishlaydi (`LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` sozlanganda).
 
 ## Ochiq ishlar va cheklovlar
 
