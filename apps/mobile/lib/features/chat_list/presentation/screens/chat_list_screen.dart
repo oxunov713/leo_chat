@@ -41,8 +41,10 @@ class _ChatListScreenState extends State<ChatListScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final background =
-        CupertinoDynamicColor.resolve(AppColors.background, context);
+    final background = CupertinoDynamicColor.resolve(
+      AppColors.background,
+      context,
+    );
     final surface = CupertinoDynamicColor.resolve(AppColors.surface, context);
 
     return CupertinoPageScaffold(
@@ -77,7 +79,9 @@ class _ChatListScreenState extends State<ChatListScreen> {
                 controller: _searchController,
                 placeholder: AppStrings.searchChatsPlaceholder,
                 onChanged: (query) {
-                  context.read<ChatListBloc>().add(ChatListSearchChanged(query));
+                  context.read<ChatListBloc>().add(
+                    ChatListSearchChanged(query),
+                  );
                 },
               ),
             ),
@@ -92,9 +96,9 @@ class _ChatListScreenState extends State<ChatListScreen> {
                       state.allChats.isEmpty) {
                     return IosErrorState(
                       message: state.errorMessage ?? AppStrings.unknownError,
-                      onRetry: () => context
-                          .read<ChatListBloc>()
-                          .add(const ChatListLoadRequested()),
+                      onRetry: () => context.read<ChatListBloc>().add(
+                        const ChatListLoadRequested(forceRefresh: true),
+                      ),
                     );
                   }
 
@@ -120,21 +124,45 @@ class _ChatListScreenState extends State<ChatListScreen> {
                     slivers: [
                       CupertinoSliverRefreshControl(
                         onRefresh: () async {
-                          context
-                              .read<ChatListBloc>()
-                              .add(const ChatListLoadRequested());
+                          final bloc = context.read<ChatListBloc>();
+                          bloc.add(
+                            const ChatListLoadRequested(forceRefresh: true),
+                          );
+                          await bloc.stream
+                              .firstWhere(
+                                (s) => s.status != ChatListStatus.loading,
+                              )
+                              .timeout(
+                                const Duration(seconds: 5),
+                                onTimeout: () => bloc.state,
+                              );
                         },
                       ),
                       SliverList(
                         delegate: SliverChildBuilderDelegate(
                           (context, index) {
+                            if (index >= chats.length - 8 &&
+                                state.hasMoreChats &&
+                                !state.isLoadingMore) {
+                              context.read<ChatListBloc>().add(
+                                const ChatListLoadMoreRequested(),
+                              );
+                            }
+                            if (index == chats.length) {
+                              return const Padding(
+                                padding: EdgeInsets.all(AppSpacing.md),
+                                child: Center(
+                                  child: CupertinoActivityIndicator(),
+                                ),
+                              );
+                            }
                             final chat = chats[index];
                             return ChatListTile(
                               chat: chat,
                               onTap: () {
-                                context
-                                    .read<ChatListBloc>()
-                                    .add(ChatListMarkedAsRead(chat.id));
+                                context.read<ChatListBloc>().add(
+                                  ChatListMarkedAsRead(chat.id),
+                                );
                                 Navigator.of(context).push(
                                   CupertinoPageRoute<void>(
                                     builder: (_) =>
@@ -144,7 +172,8 @@ class _ChatListScreenState extends State<ChatListScreen> {
                               },
                             );
                           },
-                          childCount: chats.length,
+                          childCount:
+                              chats.length + (state.isLoadingMore ? 1 : 0),
                         ),
                       ),
                     ],

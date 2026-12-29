@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
 import '../config/app_config.dart';
@@ -28,7 +29,9 @@ class ApiClient {
 
   Uri _uri(String path, [Map<String, String>? queryParameters]) {
     final normalizedPath = path.startsWith('/') ? path : '/$path';
-    final base = Uri.parse('${AppConfig.normalizedApiBaseUrl}/api/v1$normalizedPath');
+    final base = Uri.parse(
+      '${AppConfig.normalizedApiBaseUrl}/api/v1$normalizedPath',
+    );
     if (queryParameters == null || queryParameters.isEmpty) {
       return base;
     }
@@ -39,53 +42,45 @@ class ApiClient {
     String path, {
     Map<String, String>? queryParameters,
     bool authenticated = true,
-  }) =>
-      _send(
-        'GET',
-        path,
-        queryParameters: queryParameters,
-        authenticated: authenticated,
-      );
+  }) => _send(
+    'GET',
+    path,
+    queryParameters: queryParameters,
+    authenticated: authenticated,
+  );
 
   Future<dynamic> post(
     String path, {
     Object? body,
     Map<String, String>? queryParameters,
     bool authenticated = true,
-  }) =>
-      _send(
-        'POST',
-        path,
-        body: body,
-        queryParameters: queryParameters,
-        authenticated: authenticated,
-      );
+  }) => _send(
+    'POST',
+    path,
+    body: body,
+    queryParameters: queryParameters,
+    authenticated: authenticated,
+  );
 
   Future<dynamic> patch(
     String path, {
     Object? body,
     bool authenticated = true,
-  }) =>
-      _send('PATCH', path, body: body, authenticated: authenticated);
+  }) => _send('PATCH', path, body: body, authenticated: authenticated);
 
-  Future<dynamic> put(
-    String path, {
-    Object? body,
-    bool authenticated = true,
-  }) =>
+  Future<dynamic> put(String path, {Object? body, bool authenticated = true}) =>
       _send('PUT', path, body: body, authenticated: authenticated);
 
   Future<dynamic> delete(
     String path, {
     Map<String, String>? queryParameters,
     bool authenticated = true,
-  }) =>
-      _send(
-        'DELETE',
-        path,
-        queryParameters: queryParameters,
-        authenticated: authenticated,
-      );
+  }) => _send(
+    'DELETE',
+    path,
+    queryParameters: queryParameters,
+    authenticated: authenticated,
+  );
 
   Future<dynamic> _send(
     String method,
@@ -96,9 +91,7 @@ class ApiClient {
     bool allowRefresh = true,
   }) async {
     final uri = _uri(path, queryParameters);
-    final headers = <String, String>{
-      'Accept': 'application/json',
-    };
+    final headers = <String, String>{'Accept': 'application/json'};
     if (body != null) {
       headers['Content-Type'] = 'application/json';
     }
@@ -113,17 +106,39 @@ class ApiClient {
     try {
       final encodedBody = body != null ? jsonEncode(body) : null;
       response = switch (method) {
-        'GET' => await _http.get(uri, headers: headers).timeout(const Duration(seconds: 15)),
-        'POST' => await _http.post(uri, headers: headers, body: encodedBody).timeout(const Duration(seconds: 15)),
-        'PATCH' => await _http.patch(uri, headers: headers, body: encodedBody).timeout(const Duration(seconds: 15)),
-        'PUT' => await _http.put(uri, headers: headers, body: encodedBody).timeout(const Duration(seconds: 15)),
-        'DELETE' => await _http.delete(uri, headers: headers).timeout(const Duration(seconds: 15)),
+        'GET' =>
+          await _http
+              .get(uri, headers: headers)
+              .timeout(const Duration(seconds: 15)),
+        'POST' =>
+          await _http
+              .post(uri, headers: headers, body: encodedBody)
+              .timeout(const Duration(seconds: 15)),
+        'PATCH' =>
+          await _http
+              .patch(uri, headers: headers, body: encodedBody)
+              .timeout(const Duration(seconds: 15)),
+        'PUT' =>
+          await _http
+              .put(uri, headers: headers, body: encodedBody)
+              .timeout(const Duration(seconds: 15)),
+        'DELETE' =>
+          await _http
+              .delete(uri, headers: headers)
+              .timeout(const Duration(seconds: 15)),
         _ => throw UnexpectedFailure('Unsupported HTTP method: $method'),
       };
     } on TimeoutException {
-      throw const NetworkFailure('Server javob bermadi (vaqt tugadi). Internetni tekshiring.');
-    } catch (_) {
-      throw const NetworkFailure('Tarmoqqa ulanib bo‘lmadi. Internet aloqasini tekshiring.');
+      throw const NetworkFailure(
+        'Server javob bermadi (vaqt tugadi). Internetni tekshiring.',
+      );
+    } catch (error) {
+      debugPrint('[ApiClient] $method $uri failed: $error');
+      throw NetworkFailure(
+        kIsWeb
+            ? 'API serverga ulanib bo‘lmadi. Sayt domeni backend CORS_ALLOWED_ORIGINS ro‘yxatida borligini tekshiring.'
+            : 'Tarmoqqa ulanib bo‘lmadi. Internet aloqasini tekshiring.',
+      );
     }
 
     if (response.statusCode == 401 && authenticated && allowRefresh) {
@@ -140,7 +155,9 @@ class ApiClient {
       }
       await _tokenStorage.clear();
       _onSessionExpired?.call();
-      throw const UnauthorizedFailure('Sessiya muddati tugadi. Qaytadan kiring.');
+      throw const UnauthorizedFailure(
+        'Sessiya muddati tugadi. Qaytadan kiring.',
+      );
     }
 
     if (response.statusCode >= 200 && response.statusCode < 300) {

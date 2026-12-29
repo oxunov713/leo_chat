@@ -15,6 +15,7 @@ class ChatSummary extends Equatable {
     this.isLastMessageVoice = false,
     this.memberCount = 2,
     this.avatarUrl,
+    this.lastMessageId,
   });
 
   final String id;
@@ -27,6 +28,7 @@ class ChatSummary extends Equatable {
   final bool isLastMessageVoice;
   final int memberCount;
   final String? avatarUrl;
+  final String? lastMessageId;
 
   bool get isGroup => type == ChatType.group;
 
@@ -37,6 +39,7 @@ class ChatSummary extends Equatable {
     int? unreadCount,
     bool? isOnline,
     bool? isLastMessageVoice,
+    String? lastMessageId,
   }) {
     return ChatSummary(
       id: id,
@@ -49,6 +52,7 @@ class ChatSummary extends Equatable {
       isLastMessageVoice: isLastMessageVoice ?? this.isLastMessageVoice,
       memberCount: memberCount,
       avatarUrl: avatarUrl,
+      lastMessageId: lastMessageId ?? this.lastMessageId,
     );
   }
 
@@ -64,5 +68,6 @@ class ChatSummary extends Equatable {
         isLastMessageVoice,
         memberCount,
         avatarUrl,
+        lastMessageId,
       ];
 }

@@ -6,7 +6,7 @@ plugins {
 
 android {
     namespace = "uz.leochat.leo_chat"
-    compileSdk = flutter.compileSdkVersion
+    compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
     compileOptions {

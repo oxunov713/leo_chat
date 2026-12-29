@@ -1,9 +1,10 @@
 import '../entities/group_member.dart';
 import '../entities/message.dart';
+import '../entities/message_page.dart';
 
 /// Domain contract for conversation messages and group details.
 abstract interface class ConversationRepository {
-  Future<List<Message>> getMessages(String chatId);
+  Future<MessagePage> getMessages(String chatId, {String? before});
 
   Future<Message> sendTextMessage({
     required String chatId,
@@ -44,4 +45,6 @@ abstract interface class ConversationRepository {
   });
 
   Future<List<GroupMember>> getGroupMembers(String chatId);
+
+  Future<void> markAsRead({required String chatId, required String messageId});
 }

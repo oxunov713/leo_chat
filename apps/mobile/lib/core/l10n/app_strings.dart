@@ -88,6 +88,7 @@ class AppStrings {
   static const String groupLabel = 'Guruh';
   static const String directLabel = 'Shaxsiy';
   static const String voiceMessagePreview = 'Ovozli xabar';
+  static const String noMessagesYet = 'Hali xabarlar yo‘q';
   static const String unreadBadge = 'O‘qilmagan';
   static const String simulateIncomingCall = 'Kiruvchi qo‘ng‘iroqni sinash';
 
@@ -146,5 +147,5 @@ class AppStrings {
   static const String cameraOff = 'Kamera o‘chiq';
   static const String endCall = 'Tugatish';
   static const String callMockNotice =
-      'Namoyish qo‘ng‘irog‘i: haqiqiy qo‘ng‘iroqlar Agora/backend ulanganda ishlaydi.';
+      'Namoyish qo‘ng‘irog‘i: haqiqiy qo‘ng‘iroqlar LiveKit/backend ulanganda ishlaydi.';
 }

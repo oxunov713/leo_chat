@@ -6,6 +6,7 @@ import '../../../../core/error/app_failure.dart';
 import '../../../../core/l10n/app_strings.dart';
 import '../../../../core/network/realtime_service.dart';
 import '../../data/repositories/api_conversation_repository.dart';
+import '../../domain/entities/group_member.dart';
 import '../../domain/entities/message.dart';
 import '../../domain/entities/message_status.dart';
 import '../../domain/repositories/conversation_repository.dart';
@@ -17,10 +18,11 @@ class ConversationBloc extends Bloc<ConversationEvent, ConversationState> {
     required ConversationRepository conversationRepository,
     RealtimeService? realtimeService,
     this._currentUserId,
-  })  : _repository = conversationRepository,
-        _realtime = realtimeService,
-        super(const ConversationState()) {
+  }) : _repository = conversationRepository,
+       _realtime = realtimeService,
+       super(const ConversationState()) {
     on<ConversationLoadRequested>(_onLoadRequested);
+    on<ConversationLoadOlderRequested>(_onLoadOlderRequested);
     on<ConversationTextSent>(_onTextSent);
     on<ConversationReplySelected>(_onReplySelected);
     on<ConversationEditSelected>(_onEditSelected);
@@ -52,32 +54,69 @@ class ConversationBloc extends Bloc<ConversationEvent, ConversationState> {
     ConversationLoadRequested event,
     Emitter<ConversationState> emit,
   ) async {
-    emit(state.copyWith(
-      status: ConversationStatus.loading,
-      chatId: event.chatId,
-      clearError: true,
-    ));
+    emit(
+      state.copyWith(
+        status: ConversationStatus.loading,
+        chatId: event.chatId,
+        clearError: true,
+      ),
+    );
     try {
-      final messages = await _repository.getMessages(event.chatId);
-      final members = event.isGroup
+      final page = await _repository.getMessages(event.chatId);
+      final members = event.isGroup || _repository is ApiConversationRepository
           ? await _repository.getGroupMembers(event.chatId)
           : const <Never>[];
-      _realtime?.subscribeConversation(event.chatId);
-      emit(state.copyWith(
-        status: ConversationStatus.loaded,
-        messages: messages,
-        members: members,
-      ));
+      _realtime?.subscribeConversation(event.chatId, owner: this);
+      emit(
+        state.copyWith(
+          status: ConversationStatus.loaded,
+          messages: page.items,
+          nextMessageCursor: page.nextCursor,
+          clearMessageCursor: page.nextCursor == null,
+          isLoadingOlder: false,
+          members: members,
+        ),
+      );
     } on AppFailure catch (e) {
-      emit(state.copyWith(
-        status: ConversationStatus.failure,
-        errorMessage: e.message,
-      ));
+      emit(
+        state.copyWith(
+          status: ConversationStatus.failure,
+          errorMessage: e.message,
+        ),
+      );
     } catch (_) {
-      emit(state.copyWith(
-        status: ConversationStatus.failure,
-        errorMessage: AppStrings.unknownError,
-      ));
+      emit(
+        state.copyWith(
+          status: ConversationStatus.failure,
+          errorMessage: AppStrings.unknownError,
+        ),
+      );
+    }
+  }
+
+  Future<void> _onLoadOlderRequested(
+    ConversationLoadOlderRequested event,
+    Emitter<ConversationState> emit,
+  ) async {
+    final cursor = state.nextMessageCursor;
+    if (cursor == null || state.isLoadingOlder || state.chatId.isEmpty) return;
+    emit(state.copyWith(isLoadingOlder: true));
+    try {
+      final page = await _repository.getMessages(state.chatId, before: cursor);
+      final knownIds = state.messages.map((m) => m.id).toSet();
+      final older = page.items
+          .where((m) => !knownIds.contains(m.id))
+          .toList();
+      emit(
+        state.copyWith(
+          messages: [...older, ...state.messages],
+          nextMessageCursor: page.nextCursor,
+          clearMessageCursor: page.nextCursor == null,
+          isLoadingOlder: false,
+        ),
+      );
+    } catch (_) {
+      emit(state.copyWith(isLoadingOlder: false));
     }
   }
 
@@ -100,28 +139,31 @@ class ConversationBloc extends Bloc<ConversationEvent, ConversationState> {
         final nextMessages = state.messages
             .map((m) => m.id == updated.id ? updated : m)
             .toList();
-        emit(state.copyWith(
-          messages: nextMessages,
-          isSending: false,
-          clearEditing: true,
-        ));
+        emit(
+          state.copyWith(
+            messages: nextMessages,
+            isSending: false,
+            clearEditing: true,
+          ),
+        );
       } else {
         final sent = await _repository.sendTextMessage(
           chatId: state.chatId,
           text: trimmed,
           replyTo: state.replyTo,
         );
-        emit(state.copyWith(
-          messages: [...state.messages, sent],
-          isSending: false,
-          clearReplyTo: true,
-        ));
+        emit(
+          state.copyWith(
+            messages: _upsertMessage(state.messages, sent),
+            isSending: false,
+            clearReplyTo: true,
+          ),
+        );
       }
     } catch (_) {
-      emit(state.copyWith(
-        isSending: false,
-        errorMessage: AppStrings.unknownError,
-      ));
+      emit(
+        state.copyWith(isSending: false, errorMessage: AppStrings.unknownError),
+      );
     }
   }
 
@@ -129,22 +171,26 @@ class ConversationBloc extends Bloc<ConversationEvent, ConversationState> {
     ConversationReplySelected event,
     Emitter<ConversationState> emit,
   ) {
-    emit(state.copyWith(
-      replyTo: event.message,
-      clearReplyTo: event.message == null,
-      clearEditing: true,
-    ));
+    emit(
+      state.copyWith(
+        replyTo: event.message,
+        clearReplyTo: event.message == null,
+        clearEditing: true,
+      ),
+    );
   }
 
   void _onEditSelected(
     ConversationEditSelected event,
     Emitter<ConversationState> emit,
   ) {
-    emit(state.copyWith(
-      editingMessage: event.message,
-      clearEditing: event.message == null,
-      clearReplyTo: true,
-    ));
+    emit(
+      state.copyWith(
+        editingMessage: event.message,
+        clearEditing: event.message == null,
+        clearReplyTo: true,
+      ),
+    );
   }
 
   Future<void> _onPinToggled(
@@ -172,9 +218,10 @@ class ConversationBloc extends Bloc<ConversationEvent, ConversationState> {
       );
     }
     final nextMessages = state.messages
-        .map((m) => m.id == event.messageId
-            ? m.copyWith(isPinned: !m.isPinned)
-            : m)
+        .map(
+          (m) =>
+              m.id == event.messageId ? m.copyWith(isPinned: !m.isPinned) : m,
+        )
         .toList();
     emit(state.copyWith(messages: nextMessages));
   }
@@ -187,8 +234,9 @@ class ConversationBloc extends Bloc<ConversationEvent, ConversationState> {
       chatId: state.chatId,
       messageId: event.messageId,
     );
-    final nextMessages =
-        state.messages.where((m) => m.id != event.messageId).toList();
+    final nextMessages = state.messages
+        .where((m) => m.id != event.messageId)
+        .toList();
     emit(state.copyWith(messages: nextMessages));
   }
 
@@ -201,7 +249,13 @@ class ConversationBloc extends Bloc<ConversationEvent, ConversationState> {
       messageId: event.messageId,
     );
     final updated = await _repository.getMessages(state.chatId);
-    emit(state.copyWith(messages: updated));
+    emit(
+      state.copyWith(
+        messages: updated.items,
+        nextMessageCursor: updated.nextCursor,
+        clearMessageCursor: updated.nextCursor == null,
+      ),
+    );
   }
 
   Future<void> _onForwarded(
@@ -250,21 +304,25 @@ class ConversationBloc extends Bloc<ConversationEvent, ConversationState> {
   ) async {
     _recordTimer?.cancel();
     final duration = state.recordingSeconds;
-    emit(state.copyWith(
-      isRecordingVoice: false,
-      recordingSeconds: 0,
-      isSending: true,
-    ));
+    emit(
+      state.copyWith(
+        isRecordingVoice: false,
+        recordingSeconds: 0,
+        isSending: true,
+      ),
+    );
     final sent = await _repository.sendVoiceMessage(
       chatId: state.chatId,
       durationSeconds: duration,
       replyTo: state.replyTo,
     );
-    emit(state.copyWith(
-      messages: [...state.messages, sent],
-      isSending: false,
-      clearReplyTo: true,
-    ));
+    emit(
+      state.copyWith(
+        messages: _upsertMessage(state.messages, sent),
+        isSending: false,
+        clearReplyTo: true,
+      ),
+    );
   }
 
   void _onVoicePlayToggled(
@@ -280,10 +338,9 @@ class ConversationBloc extends Bloc<ConversationEvent, ConversationState> {
     final message = state.messages.firstWhere((m) => m.id == event.messageId);
     final totalSeconds = message.voiceDurationSeconds ?? 5;
     _playbackTimer?.cancel();
-    emit(state.copyWith(
-      playingMessageId: event.messageId,
-      playbackProgress: 0.0,
-    ));
+    emit(
+      state.copyWith(playingMessageId: event.messageId, playbackProgress: 0.0),
+    );
 
     var tick = 0;
     final totalTicks = totalSeconds * 5;
@@ -310,15 +367,70 @@ class ConversationBloc extends Bloc<ConversationEvent, ConversationState> {
     }
   }
 
-  void _onRealtimeEvent(
+  Future<void> _onRealtimeEvent(
     ConversationRealtimeEventReceived event,
     Emitter<ConversationState> emit,
-  ) {
+  ) async {
     final payload = event.payload;
     if (payload['conversation_id'] != state.chatId) return;
     final type = payload['type'] as String?;
 
     switch (type) {
+      case 'presence.snapshot':
+        final rows = (payload['users'] as List<dynamic>? ?? const [])
+            .whereType<Map<String, dynamic>>();
+        emit(state.copyWith(members: _applyPresence(state.members, rows)));
+      case 'presence.changed':
+        final id = payload['user_id'] as String?;
+        if (id == null) return;
+        final lastSeen = DateTime.tryParse(
+          (payload['last_seen_at'] as String?) ?? '',
+        );
+        emit(
+          state.copyWith(
+            members: state.members
+                .map(
+                  (member) => member.id == id
+                      ? GroupMember(
+                          id: member.id,
+                          fullName: member.fullName,
+                          username: member.username,
+                          isAdmin: member.isAdmin,
+                          isCurrentUser: member.isCurrentUser,
+                          isOnline: (payload['is_online'] as bool?) ?? false,
+                          lastSeenAt: lastSeen,
+                        )
+                      : member,
+                )
+                .toList(),
+          ),
+        );
+      case 'typing.changed':
+        final id = payload['user_id'] as String?;
+        if (id == null) return;
+        final typing = {...state.typingUserIds};
+        if (payload['is_typing'] == true) {
+          typing.add(id);
+        } else {
+          typing.remove(id);
+        }
+        emit(state.copyWith(typingUserIds: typing));
+      case 'conversation.member_added':
+        await _refreshMembers(emit);
+      case 'conversation.member_removed':
+        final id = payload['user_id'] as String?;
+        if (id == null) return;
+        final removedCurrentUser = state.members.any(
+          (member) => member.id == id && member.isCurrentUser,
+        );
+        emit(
+          state.copyWith(
+            members: state.members.where((member) => member.id != id).toList(),
+          ),
+        );
+        if (removedCurrentUser) {
+          _realtime?.unsubscribeConversation(state.chatId, owner: this);
+        }
       case 'message.created':
         final raw = payload['message'] as Map<String, dynamic>?;
         if (raw == null) return;
@@ -326,16 +438,22 @@ class ConversationBloc extends Bloc<ConversationEvent, ConversationState> {
         if (state.messages.any((m) => m.id == id)) return;
         final senderId = (raw['sender_id'] as String?) ?? '';
         final isMine = _currentUserId != null && senderId == _currentUserId;
+        final memberName = state.members
+            .where((m) => m.id == senderId)
+            .map((m) => m.fullName)
+            .firstOrNull;
         final msg = Message(
           id: id,
           chatId: state.chatId,
           senderId: senderId,
-          senderName: isMine ? 'Siz' : 'Foydalanuvchi',
+          senderName: memberName ?? (isMine ? 'Siz' : 'Foydalanuvchi'),
           isMine: isMine,
           createdAt:
-              DateTime.tryParse((raw['created_at'] as String?) ?? '') ??
-                  DateTime.now(),
-          kind: ((raw['kind'] as String?) == 'voice' ||
+              (DateTime.tryParse((raw['created_at'] as String?) ?? '') ??
+                      DateTime.now())
+                  .toLocal(),
+          kind:
+              ((raw['kind'] as String?) == 'voice' ||
                   (raw['kind'] as String?) == 'audio')
               ? MessageKind.voice
               : MessageKind.text,
@@ -344,17 +462,26 @@ class ConversationBloc extends Bloc<ConversationEvent, ConversationState> {
           replyToMessageId: raw['reply_to_message_id'] as String?,
         );
         emit(state.copyWith(messages: [...state.messages, msg]));
+        if (!isMine && state.chatId.isNotEmpty) {
+          unawaited(
+            _repository
+                .markAsRead(chatId: state.chatId, messageId: id)
+                .catchError((_) {}),
+          );
+        }
       case 'message.updated':
         final raw = payload['message'] as Map<String, dynamic>?;
         if (raw == null) return;
         final id = raw['id'] as String;
         final next = state.messages
-            .map((m) => m.id == id
-                ? m.copyWith(
-                    text: (raw['body'] as String?) ?? m.text,
-                    isEdited: true,
-                  )
-                : m)
+            .map(
+              (m) => m.id == id
+                  ? m.copyWith(
+                      text: (raw['body'] as String?) ?? m.text,
+                      isEdited: true,
+                    )
+                  : m,
+            )
             .toList();
         emit(state.copyWith(messages: next));
       case 'message.deleted':
@@ -362,18 +489,22 @@ class ConversationBloc extends Bloc<ConversationEvent, ConversationState> {
         final scope = payload['scope'] as String?;
         if (id == null) return;
         if (scope == 'me') {
-          emit(state.copyWith(
-            messages: state.messages.where((m) => m.id != id).toList(),
-          ));
+          emit(
+            state.copyWith(
+              messages: state.messages.where((m) => m.id != id).toList(),
+            ),
+          );
         } else {
           final next = state.messages
-              .map((m) => m.id == id
-                  ? m.copyWith(
-                      isDeletedForEveryone: true,
-                      isPinned: false,
-                      text: AppStrings.deletedMessageText,
-                    )
-                  : m)
+              .map(
+                (m) => m.id == id
+                    ? m.copyWith(
+                        isDeletedForEveryone: true,
+                        isPinned: false,
+                        text: AppStrings.deletedMessageText,
+                      )
+                    : m,
+              )
               .toList();
           emit(state.copyWith(messages: next));
         }
@@ -386,6 +517,12 @@ class ConversationBloc extends Bloc<ConversationEvent, ConversationState> {
             .toList();
         emit(state.copyWith(messages: next));
       case 'message.read':
+        final readerId = payload['user_id'] as String?;
+        if (readerId != null &&
+            _currentUserId != null &&
+            readerId == _currentUserId) {
+          return;
+        }
         final throughId = payload['through_message_id'] as String?;
         if (throughId == null) return;
         final idx = state.messages.indexWhere((m) => m.id == throughId);
@@ -393,18 +530,67 @@ class ConversationBloc extends Bloc<ConversationEvent, ConversationState> {
         final next = <Message>[];
         for (var i = 0; i < state.messages.length; i++) {
           final m = state.messages[i];
-          next.add(i <= idx && m.isMine
-              ? m.copyWith(status: MessageStatus.read)
-              : m);
+          next.add(
+            i <= idx && m.isMine ? m.copyWith(status: MessageStatus.read) : m,
+          );
         }
         emit(state.copyWith(messages: next));
+    }
+  }
+
+  List<Message> _upsertMessage(List<Message> current, Message incoming) {
+    final index = current.indexWhere((m) => m.id == incoming.id);
+    if (index == -1) {
+      return [...current, incoming];
+    }
+    final existing = current[index];
+    final merged = incoming.copyWith(
+      status: existing.status == MessageStatus.read
+          ? MessageStatus.read
+          : incoming.status,
+    );
+    final next = [...current];
+    next[index] = merged;
+    return next;
+  }
+
+  List<GroupMember> _applyPresence(
+    List<GroupMember> members,
+    Iterable<Map<String, dynamic>> rows,
+  ) {
+    final presence = <String, Map<String, dynamic>>{};
+    for (final row in rows) {
+      final id = row['user_id'] as String?;
+      if (id != null) presence[id] = row;
+    }
+    return members.map((member) {
+      final row = presence[member.id];
+      if (row == null) return member;
+      return GroupMember(
+        id: member.id,
+        fullName: member.fullName,
+        username: member.username,
+        isAdmin: member.isAdmin,
+        isCurrentUser: member.isCurrentUser,
+        isOnline: (row['is_online'] as bool?) ?? false,
+        lastSeenAt: DateTime.tryParse((row['last_seen_at'] as String?) ?? ''),
+      );
+    }).toList();
+  }
+
+  Future<void> _refreshMembers(Emitter<ConversationState> emit) async {
+    try {
+      final members = await _repository.getGroupMembers(state.chatId);
+      emit(state.copyWith(members: members));
+    } catch (_) {
+      // Keep the current member list when a refresh fails.
     }
   }
 
   @override
   Future<void> close() {
     if (state.chatId.isNotEmpty) {
-      _realtime?.unsubscribeConversation(state.chatId);
+      _realtime?.unsubscribeConversation(state.chatId, owner: this);
     }
     _realtimeSub?.cancel();
     _recordTimer?.cancel();

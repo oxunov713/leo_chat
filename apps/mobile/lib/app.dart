@@ -46,11 +46,15 @@ class LeoChatApp extends StatelessWidget {
         BlocProvider(
           create: (_) => ChatListBloc(
             chatListRepository: ServiceLocator.chatListRepository,
+            realtimeService: ServiceLocator.realtimeService,
+            tokenStorage: ServiceLocator.tokenStorage,
           ),
         ),
         BlocProvider(
-          create: (_) =>
-              CallBloc(callRepository: ServiceLocator.callRepository),
+          create: (_) => CallBloc(
+            callRepository: ServiceLocator.callRepository,
+            realtimeService: ServiceLocator.realtimeService,
+          ),
         ),
       ],
       child: CupertinoApp(
@@ -68,35 +72,58 @@ class _RootGate extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Stack(
-      children: [
-        BlocBuilder<AuthBloc, AuthState>(
-          builder: (context, state) {
-            if (state.status == AuthStatus.initial ||
-                state.status == AuthStatus.loading) {
-              return const CupertinoPageScaffold(
-                child: IosLoadingState(),
-              );
-            }
-            if (state.status == AuthStatus.authenticated) {
-              return const MainTabScaffold();
-            }
-            return const WelcomeScreen();
-          },
-        ),
-        BlocBuilder<CallBloc, CallState>(
-          builder: (context, callState) {
-            final session = callState.session;
-            if (session == null || session.status == CallStatus.ended) {
-              return const SizedBox.shrink();
-            }
-            if (session.status == CallStatus.incoming) {
-              return IncomingCallScreen(session: session);
-            }
-            return ActiveCallScreen(session: session);
-          },
-        ),
-      ],
+    return BlocListener<CallBloc, CallState>(
+      listenWhen: (previous, current) =>
+          current.errorMessage != null &&
+          current.errorMessage != previous.errorMessage,
+      listener: (context, state) {
+        final message = state.errorMessage;
+        if (message == null) return;
+        showCupertinoDialog<void>(
+          context: context,
+          builder: (dialogContext) => CupertinoAlertDialog(
+            title: const Text(AppStrings.errorTitle),
+            content: Text(message),
+            actions: [
+              CupertinoDialogAction(
+                isDefaultAction: true,
+                onPressed: () => Navigator.of(dialogContext).pop(),
+                child: const Text(AppStrings.ok),
+              ),
+            ],
+          ),
+        );
+      },
+      child: Stack(
+        children: [
+          BlocBuilder<AuthBloc, AuthState>(
+            builder: (context, state) {
+              if (state.status == AuthStatus.initial ||
+                  state.status == AuthStatus.loading) {
+                return const CupertinoPageScaffold(
+                  child: IosLoadingState(),
+                );
+              }
+              if (state.status == AuthStatus.authenticated) {
+                return const MainTabScaffold();
+              }
+              return const WelcomeScreen();
+            },
+          ),
+          BlocBuilder<CallBloc, CallState>(
+            builder: (context, callState) {
+              final session = callState.session;
+              if (session == null || session.status == CallStatus.ended) {
+                return const SizedBox.shrink();
+              }
+              if (session.status == CallStatus.incoming) {
+                return IncomingCallScreen(session: session);
+              }
+              return ActiveCallScreen(session: session);
+            },
+          ),
+        ],
+      ),
     );
   }
 }

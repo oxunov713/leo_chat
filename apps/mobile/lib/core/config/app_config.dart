@@ -36,11 +36,11 @@ class AppConfig {
 
   static const String telegramBotId = String.fromEnvironment(
     'TELEGRAM_BOT_ID',
-    defaultValue: '',
+    defaultValue: String.fromEnvironment('TELEGRAM_CLIENT_ID'),
   );
 
-  static const String agoraAppId = String.fromEnvironment(
-    'AGORA_APP_ID',
+  static const String livekitUrl = String.fromEnvironment(
+    'LIVEKIT_URL',
     defaultValue: '',
   );
 
@@ -68,7 +68,7 @@ class AppConfig {
   static bool get isBackendConfigured =>
       normalizedApiBaseUrl.isNotEmpty && normalizedWsBaseUrl.isNotEmpty;
 
-  static bool get isAgoraConfigured => agoraAppId.isNotEmpty;
+  static bool get isLiveKitConfigured => livekitUrl.trim().isNotEmpty;
 
   static bool isSocialProviderConfigured(String providerKey) {
     return switch (providerKey) {

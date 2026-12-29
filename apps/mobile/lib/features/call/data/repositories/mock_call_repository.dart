@@ -7,9 +7,19 @@ class MockCallRepository implements CallRepository {
   int _counter = 1;
 
   @override
+  Stream<int?> get remoteUidChanges => const Stream.empty();
+
+  @override
+  String? get activeChannelId => null;
+
+  @override
+  Object? get rtcEngine => null;
+
+  @override
   Future<CallSession> startOutgoingCall({
     required String peerName,
     required CallType type,
+    String? conversationId,
   }) async {
     await Future<void>.delayed(const Duration(milliseconds: 200));
     _counter++;
@@ -27,10 +37,12 @@ class MockCallRepository implements CallRepository {
   Future<CallSession> receiveIncomingCall({
     required String peerName,
     required CallType type,
+    String? callId,
+    String? conversationId,
   }) async {
     _counter++;
     return CallSession(
-      callId: 'call_$_counter',
+      callId: callId ?? 'call_$_counter',
       peerName: peerName,
       type: type,
       status: CallStatus.incoming,
@@ -48,4 +60,13 @@ class MockCallRepository implements CallRepository {
   Future<void> endCall(String callId) async {
     await Future<void>.delayed(const Duration(milliseconds: 150));
   }
+
+  @override
+  Future<void> setMuted(bool muted) async {}
+
+  @override
+  Future<void> setSpeaker(bool enabled) async {}
+
+  @override
+  Future<void> setCameraEnabled(bool enabled) async {}
 }

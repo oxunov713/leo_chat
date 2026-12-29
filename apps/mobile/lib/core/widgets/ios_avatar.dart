@@ -52,21 +52,37 @@ class IosAvatar extends StatelessWidget {
                     : [primary.withValues(alpha: 0.85), primary],
               ),
             ),
+            clipBehavior: Clip.antiAlias,
             alignment: Alignment.center,
-            child: isGroup
-                ? Icon(
-                    CupertinoIcons.group_solid,
-                    color: CupertinoColors.white,
-                    size: size * 0.48,
-                  )
-                : Text(
-                    _initials,
-                    style: TextStyle(
-                      color: CupertinoColors.white,
-                      fontWeight: FontWeight.w600,
-                      fontSize: size * 0.36,
+            child: !isGroup && imageUrl != null && imageUrl!.trim().isNotEmpty
+                ? Image.network(
+                    imageUrl!,
+                    width: size,
+                    height: size,
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, _, _) => Text(
+                      _initials,
+                      style: TextStyle(
+                        color: CupertinoColors.white,
+                        fontWeight: FontWeight.w600,
+                        fontSize: size * 0.36,
+                      ),
                     ),
-                  ),
+                  )
+                : isGroup
+                    ? Icon(
+                        CupertinoIcons.group_solid,
+                        color: CupertinoColors.white,
+                        size: size * 0.48,
+                      )
+                    : Text(
+                        _initials,
+                        style: TextStyle(
+                          color: CupertinoColors.white,
+                          fontWeight: FontWeight.w600,
+                          fontSize: size * 0.36,
+                        ),
+                      ),
           ),
           if (isOnline && !isGroup)
             Positioned(

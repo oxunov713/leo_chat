@@ -1,6 +1,7 @@
 import '../../../../core/l10n/app_strings.dart';
 import '../../domain/entities/group_member.dart';
 import '../../domain/entities/message.dart';
+import '../../domain/entities/message_page.dart';
 import '../../domain/entities/message_status.dart';
 import '../../domain/repositories/conversation_repository.dart';
 
@@ -87,9 +88,12 @@ class MockConversationRepository implements ConversationRepository {
   int _counter = 100;
 
   @override
-  Future<List<Message>> getMessages(String chatId) async {
+  Future<MessagePage> getMessages(String chatId, {String? before}) async {
     await Future<void>.delayed(const Duration(milliseconds: 250));
-    return List<Message>.from(_messagesByChat[chatId] ?? const []);
+    return MessagePage(
+      items: List<Message>.from(_messagesByChat[chatId] ?? const []),
+      nextCursor: null,
+    );
   }
 
   @override
@@ -263,4 +267,10 @@ class MockConversationRepository implements ConversationRepository {
       ),
     ];
   }
+
+  @override
+  Future<void> markAsRead({
+    required String chatId,
+    required String messageId,
+  }) async {}
 }

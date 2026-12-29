@@ -4,6 +4,7 @@ import '../../../../core/network/api_client.dart';
 import '../../../../core/storage/token_storage.dart';
 import '../../domain/entities/group_member.dart';
 import '../../domain/entities/message.dart';
+import '../../domain/entities/message_page.dart';
 import '../../domain/entities/message_status.dart';
 import '../../domain/repositories/conversation_repository.dart';
 
@@ -19,14 +20,14 @@ class ApiConversationRepository implements ConversationRepository {
   final TokenStorage _tokenStorage;
 
   @override
-  Future<List<Message>> getMessages(String chatId) async {
+  Future<MessagePage> getMessages(String chatId, {String? before}) async {
     final myUserId = await _tokenStorage.getUserId();
     final members = await getGroupMembers(chatId);
     final memberNames = {for (final m in members) m.id: m.fullName};
 
     final data = await _api.get(
       '/conversations/$chatId/messages',
-      queryParameters: const {'limit': '50'},
+      queryParameters: {'limit': '50', if (before != null) 'before': before},
     ) as Map<String, dynamic>;
 
     final rawItems = (data['items'] as List<dynamic>? ?? const [])
@@ -48,18 +49,29 @@ class ApiConversationRepository implements ConversationRepository {
     }).toList();
 
     // Advance read cursor to the newest message if any.
-    if (messages.isNotEmpty) {
+    if (before == null && messages.isNotEmpty) {
       try {
-        await _api.post(
-          '/conversations/$chatId/read',
-          body: {'message_id': messages.last.id},
-        );
+        await markAsRead(chatId: chatId, messageId: messages.last.id);
       } catch (_) {
         // Non-fatal if read cursor update fails.
       }
     }
 
-    return messages;
+    return MessagePage(
+      items: messages,
+      nextCursor: data['next_cursor'] as String?,
+    );
+  }
+
+  @override
+  Future<void> markAsRead({
+    required String chatId,
+    required String messageId,
+  }) async {
+    await _api.post(
+      '/conversations/$chatId/read',
+      body: {'message_id': messageId},
+    );
   }
 
   @override
@@ -163,8 +175,10 @@ class ApiConversationRepository implements ConversationRepository {
 
   @override
   Future<List<GroupMember>> getGroupMembers(String chatId) async {
-    final data =
-        await _api.get('/conversations/$chatId/members') as Map<String, dynamic>;
+    final myUserId = await _tokenStorage.getUserId();
+    final data = await _api.get(
+      '/conversations/$chatId/members',
+    ) as Map<String, dynamic>;
     final items = (data['items'] as List<dynamic>? ?? const [])
         .cast<Map<String, dynamic>>();
     return items.map((m) {
@@ -177,7 +191,11 @@ class ApiConversationRepository implements ConversationRepository {
         id: m['id'] as String,
         fullName: full.isNotEmpty ? full : '@$username',
         username: username,
+        bio: (m['bio'] as String?) ?? '',
         isAdmin: role == 'owner' || role == 'admin',
+        isOnline: (m['is_online'] as bool?) ?? false,
+        isCurrentUser: m['id'] == myUserId,
+        lastSeenAt: DateTime.tryParse((m['last_seen_at'] as String?) ?? ''),
       );
     }).toList();
   }
@@ -191,7 +209,8 @@ class ApiConversationRepository implements ConversationRepository {
   }) {
     final senderId = (raw['sender_id'] as String?) ?? '';
     final isMine = myUserId != null && senderId == myUserId;
-    final senderName = memberNames[senderId] ?? (isMine ? 'Siz' : 'Foydalanuvchi');
+    final senderName =
+        memberNames[senderId] ?? (isMine ? 'Siz' : 'Foydalanuvchi');
     final kindStr = (raw['kind'] as String?) ?? 'text';
     final kind = (kindStr == 'voice' || kindStr == 'audio')
         ? MessageKind.voice
@@ -200,14 +219,14 @@ class ApiConversationRepository implements ConversationRepository {
     final isEdited = raw['edited_at'] != null;
     final createdAt =
         DateTime.tryParse((raw['created_at'] as String?) ?? '') ??
-            DateTime.now();
+        DateTime.now();
 
     String? replySenderName = explicitReply?.senderName;
     String? replyPreview = explicitReply == null
         ? null
         : (explicitReply.isVoice
-            ? AppStrings.voiceMessagePreview
-            : explicitReply.text);
+              ? AppStrings.voiceMessagePreview
+              : explicitReply.text);
 
     if (replyTarget != null) {
       final rSenderId = (replyTarget['sender_id'] as String?) ?? '';
@@ -235,8 +254,9 @@ class ApiConversationRepository implements ConversationRepository {
       replyToMessageId: raw['reply_to_message_id'] as String?,
       replyToSenderName: replySenderName,
       replyToPreview: replyPreview,
-      forwardedFromName:
-          raw['forwarded_from_message_id'] != null ? 'Xabar' : null,
+      forwardedFromName: raw['forwarded_from_message_id'] != null
+          ? 'Xabar'
+          : null,
     );
   }
 }

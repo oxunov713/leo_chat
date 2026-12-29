@@ -14,6 +14,7 @@ import '../../../call/domain/entities/call_types.dart';
 import '../../../call/presentation/bloc/call_bloc.dart';
 import '../../../call/presentation/bloc/call_event.dart';
 import '../../../chat_list/domain/entities/chat_summary.dart';
+import '../../domain/entities/group_member.dart';
 import '../../domain/entities/message.dart';
 import '../bloc/conversation_bloc.dart';
 import '../bloc/conversation_event.dart';
@@ -25,6 +26,7 @@ import '../widgets/reply_preview_bar.dart';
 import '../widgets/voice_recorder_bar.dart';
 import 'forward_message_screen.dart';
 import 'group_details_screen.dart';
+import 'peer_profile_screen.dart';
 
 class ConversationScreen extends StatelessWidget {
   const ConversationScreen({super.key, required this.chat});
@@ -54,12 +56,60 @@ class _ConversationView extends StatefulWidget {
 
 class _ConversationViewState extends State<_ConversationView> {
   final _textController = TextEditingController();
+  final _messagesScrollController = ScrollController();
   bool _hasText = false;
+  bool _positionedAtLatestMessage = false;
+  double? _extentBeforeOlderPage;
+
+  String _directPresenceLabel(ConversationState state) {
+    GroupMember? peer;
+    for (final member in state.members) {
+      if (!member.isCurrentUser) {
+        peer = member;
+        break;
+      }
+    }
+    if (peer == null) {
+      return widget.chat.isOnline
+          ? AppStrings.onlineStatus
+          : AppStrings.offlineStatus;
+    }
+    if (peer.isOnline) return AppStrings.onlineStatus;
+    final lastSeen = peer.lastSeenAt;
+    if (lastSeen == null) return AppStrings.offlineStatus;
+    final minutes = DateTime.now().difference(lastSeen).inMinutes;
+    if (minutes < 1) return 'hozirgina ko‘rindi';
+    if (minutes < 60) return '$minutes daqiqa oldin ko‘rindi';
+    final hours = minutes ~/ 60;
+    if (hours < 24) return '$hours soat oldin ko‘rindi';
+    return '${minutes ~/ 1440} kun oldin ko‘rindi';
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _messagesScrollController.addListener(_onMessagesScroll);
+  }
 
   @override
   void dispose() {
     _textController.dispose();
+    _messagesScrollController
+      ..removeListener(_onMessagesScroll)
+      ..dispose();
     super.dispose();
+  }
+
+  void _onMessagesScroll() {
+    if (!_messagesScrollController.hasClients) return;
+    final position = _messagesScrollController.position;
+    if (position.maxScrollExtent > 0 &&
+        position.pixels <= 100 &&
+        context.read<ConversationBloc>().state.hasOlderMessages) {
+      context
+          .read<ConversationBloc>()
+          .add(const ConversationLoadOlderRequested());
+    }
   }
 
   void _showNotSupportedDialog(String title, String message) {
@@ -178,36 +228,63 @@ class _ConversationViewState extends State<_ConversationView> {
       navigationBar: CupertinoNavigationBar(
         previousPageTitle: AppStrings.tabChats,
         middle: GestureDetector(
-          onTap: widget.chat.isGroup
-              ? () {
-                  final members =
-                      context.read<ConversationBloc>().state.members;
-                  Navigator.of(context).push(
-                    CupertinoPageRoute<void>(
-                      builder: (_) => GroupDetailsScreen(
-                        groupTitle: widget.chat.title,
-                        members: members,
-                      ),
-                    ),
-                  );
-                }
-              : null,
+          behavior: HitTestBehavior.opaque,
+          onTap: () {
+            final members = context.read<ConversationBloc>().state.members;
+            if (widget.chat.isGroup) {
+              Navigator.of(context).push(
+                CupertinoPageRoute<void>(
+                  builder: (_) => GroupDetailsScreen(
+                    groupTitle: widget.chat.title,
+                    members: members,
+                  ),
+                ),
+              );
+            } else {
+              final peer = members.where((m) => !m.isCurrentUser).firstOrNull;
+              Navigator.of(context).push(
+                CupertinoPageRoute<void>(
+                  builder: (_) => PeerProfileScreen(
+                    chatId: widget.chat.id,
+                    displayName: widget.chat.title,
+                    peer: peer,
+                    avatarUrl: widget.chat.avatarUrl,
+                  ),
+                ),
+              );
+            }
+          },
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(
-                widget.chat.title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: AppTypography.headline.copyWith(color: label),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Flexible(
+                    child: Text(
+                      widget.chat.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTypography.headline.copyWith(color: label),
+                    ),
+                  ),
+                  const SizedBox(width: 2),
+                  Icon(
+                    CupertinoIcons.chevron_right,
+                    size: 13,
+                    color: secondaryLabel,
+                  ),
+                ],
               ),
-              Text(
-                widget.chat.isGroup
-                    ? '${widget.chat.memberCount} ${AppStrings.memberRole.toLowerCase()}'
-                    : (widget.chat.isOnline
-                        ? AppStrings.onlineStatus
-                        : AppStrings.offlineStatus),
-                style: AppTypography.caption.copyWith(color: secondaryLabel),
+              BlocBuilder<ConversationBloc, ConversationState>(
+                buildWhen: (previous, current) =>
+                    previous.members != current.members,
+                builder: (context, state) => Text(
+                  widget.chat.isGroup
+                      ? '${widget.chat.memberCount} ${AppStrings.memberRole.toLowerCase()}'
+                      : _directPresenceLabel(state),
+                  style: AppTypography.caption.copyWith(color: secondaryLabel),
+                ),
               ),
             ],
           ),
@@ -219,17 +296,11 @@ class _ConversationViewState extends State<_ConversationView> {
               padding: EdgeInsets.zero,
               minimumSize: const Size(32, 32),
               onPressed: () {
-                if (!AppConfig.useMockData) {
-                  _showNotSupportedDialog(
-                    AppStrings.audioCall,
-                    'Audio qo‘ng‘iroqlar uchun Agora RTC SDK va server kalitlari hali sozlanmagan.',
-                  );
-                  return;
-                }
                 context.read<CallBloc>().add(
                       OutgoingCallStarted(
                         peerName: widget.chat.title,
                         type: CallType.audio,
+                        conversationId: widget.chat.id,
                       ),
                     );
               },
@@ -240,17 +311,11 @@ class _ConversationViewState extends State<_ConversationView> {
               padding: EdgeInsets.zero,
               minimumSize: const Size(32, 32),
               onPressed: () {
-                if (!AppConfig.useMockData) {
-                  _showNotSupportedDialog(
-                    AppStrings.videoCall,
-                    'Video qo‘ng‘iroqlar uchun Agora RTC SDK va server kalitlari hali sozlanmagan.',
-                  );
-                  return;
-                }
                 context.read<CallBloc>().add(
                       OutgoingCallStarted(
                         peerName: widget.chat.title,
                         type: CallType.video,
+                        conversationId: widget.chat.id,
                       ),
                     );
               },
@@ -260,7 +325,40 @@ class _ConversationViewState extends State<_ConversationView> {
         ),
       ),
       child: SafeArea(
-        child: BlocBuilder<ConversationBloc, ConversationState>(
+        child: BlocConsumer<ConversationBloc, ConversationState>(
+          listener: (context, state) {
+            if (state.isLoadingOlder && _extentBeforeOlderPage == null &&
+                _messagesScrollController.hasClients) {
+              _extentBeforeOlderPage =
+                  _messagesScrollController.position.maxScrollExtent;
+            }
+            if (state.status == ConversationStatus.loaded &&
+                !_positionedAtLatestMessage &&
+                state.messages.isNotEmpty &&
+                _extentBeforeOlderPage == null) {
+              _positionedAtLatestMessage = true;
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (_messagesScrollController.hasClients) {
+                  _messagesScrollController.jumpTo(
+                    _messagesScrollController.position.maxScrollExtent,
+                  );
+                }
+              });
+            }
+            if (!state.isLoadingOlder && _extentBeforeOlderPage != null) {
+              final oldExtent = _extentBeforeOlderPage!;
+              _extentBeforeOlderPage = null;
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (!_messagesScrollController.hasClients) return;
+                final position = _messagesScrollController.position;
+                final offset = position.pixels +
+                    (position.maxScrollExtent - oldExtent);
+                _messagesScrollController.jumpTo(
+                  offset.clamp(0, position.maxScrollExtent).toDouble(),
+                );
+              });
+            }
+          },
           builder: (context, state) {
             if (state.status == ConversationStatus.loading) {
               return const IosLoadingState();
@@ -295,14 +393,26 @@ class _ConversationViewState extends State<_ConversationView> {
                           subtitle: AppStrings.emptyConversationSubtitle,
                         )
                       : ListView.builder(
+                          controller: _messagesScrollController,
                           padding: const EdgeInsets.symmetric(
                             vertical: AppSpacing.sm,
                           ),
                           keyboardDismissBehavior:
                               ScrollViewKeyboardDismissBehavior.onDrag,
-                          itemCount: state.messages.length,
+                          itemCount: state.messages.length +
+                              (state.isLoadingOlder ? 1 : 0),
                           itemBuilder: (context, index) {
-                            final msg = state.messages[index];
+                            if (state.isLoadingOlder && index == 0) {
+                              return const Padding(
+                                padding: EdgeInsets.all(AppSpacing.sm),
+                                child: Center(
+                                  child: CupertinoActivityIndicator(),
+                                ),
+                              );
+                            }
+                            final messageIndex = index -
+                                (state.isLoadingOlder ? 1 : 0);
+                            final msg = state.messages[messageIndex];
                             return MessageBubble(
                               message: msg,
                               showSenderName: widget.chat.isGroup,

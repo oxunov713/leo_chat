@@ -35,7 +35,7 @@ class IncomingCallScreen extends StatelessWidget {
           ),
           child: Column(
             children: [
-              if (!AppConfig.isAgoraConfigured)
+              if (AppConfig.useMockData)
                 Container(
                   padding: const EdgeInsets.symmetric(
                     horizontal: AppSpacing.sm,

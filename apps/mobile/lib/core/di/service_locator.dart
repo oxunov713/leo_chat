@@ -25,8 +25,10 @@ class ServiceLocator {
 
   static final TokenStorage tokenStorage = TokenStorage();
   static final ApiClient apiClient = ApiClient(tokenStorage: tokenStorage);
-  static final RealtimeService realtimeService =
-      RealtimeService(tokenStorage: tokenStorage);
+  static final RealtimeService realtimeService = RealtimeService(
+    tokenStorage: tokenStorage,
+    apiClient: apiClient,
+  );
 
   static final AuthRepository authRepository = AppConfig.useMockData
       ? MockAuthRepository()
@@ -42,20 +44,17 @@ class ServiceLocator {
 
   static final ChatListRepository chatListRepository = AppConfig.useMockData
       ? MockChatListRepository()
-      : ApiChatListRepository(
+      : ApiChatListRepository(apiClient: apiClient, tokenStorage: tokenStorage);
+
+  static final ConversationRepository conversationRepository =
+      AppConfig.useMockData
+      ? MockConversationRepository()
+      : ApiConversationRepository(
           apiClient: apiClient,
           tokenStorage: tokenStorage,
         );
 
-  static final ConversationRepository conversationRepository =
-      AppConfig.useMockData
-          ? MockConversationRepository()
-          : ApiConversationRepository(
-              apiClient: apiClient,
-              tokenStorage: tokenStorage,
-            );
-
   static final CallRepository callRepository = AppConfig.useMockData
       ? MockCallRepository()
-      : const ApiCallRepository();
+      : ApiCallRepository(apiClient: apiClient);
 }

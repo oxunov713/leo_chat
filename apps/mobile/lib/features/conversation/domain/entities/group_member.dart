@@ -6,16 +6,31 @@ class GroupMember extends Equatable {
     required this.id,
     required this.fullName,
     required this.username,
+    this.bio = '',
     this.isAdmin = false,
     this.isOnline = false,
+    this.isCurrentUser = false,
+    this.lastSeenAt,
   });
 
   final String id;
   final String fullName;
   final String username;
+  final String bio;
   final bool isAdmin;
   final bool isOnline;
+  final bool isCurrentUser;
+  final DateTime? lastSeenAt;
 
   @override
-  List<Object?> get props => [id, fullName, username, isAdmin, isOnline];
+  List<Object?> get props => [
+        id,
+        fullName,
+        username,
+        bio,
+        isAdmin,
+        isOnline,
+        isCurrentUser,
+        lastSeenAt,
+      ];
 }

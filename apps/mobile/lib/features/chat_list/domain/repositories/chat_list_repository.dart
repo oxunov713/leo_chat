@@ -1,9 +1,14 @@
 import '../../../profile/domain/entities/user_profile.dart';
+import '../entities/chat_page.dart';
 import '../entities/chat_summary.dart';
 
 /// Domain contract for fetching, searching, and creating conversations.
 abstract interface class ChatListRepository {
-  Future<List<ChatSummary>> getChats();
+  Future<ChatPage> getChats({bool forceRefresh = false, String? before});
+
+  Future<List<ChatSummary>> syncChats();
+
+  void replaceCachedChats(List<ChatSummary> chats);
 
   Future<void> markAsRead(String chatId);
 

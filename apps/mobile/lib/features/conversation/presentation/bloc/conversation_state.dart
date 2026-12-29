@@ -10,7 +10,10 @@ class ConversationState extends Equatable {
     this.status = ConversationStatus.initial,
     this.chatId = '',
     this.messages = const [],
+    this.nextMessageCursor,
+    this.isLoadingOlder = false,
     this.members = const [],
+    this.typingUserIds = const {},
     this.replyTo,
     this.editingMessage,
     this.isRecordingVoice = false,
@@ -24,7 +27,11 @@ class ConversationState extends Equatable {
   final ConversationStatus status;
   final String chatId;
   final List<Message> messages;
+  final String? nextMessageCursor;
+  final bool isLoadingOlder;
+  bool get hasOlderMessages => nextMessageCursor != null;
   final List<GroupMember> members;
+  final Set<String> typingUserIds;
   final Message? replyTo;
   final Message? editingMessage;
   final bool isRecordingVoice;
@@ -45,7 +52,11 @@ class ConversationState extends Equatable {
     ConversationStatus? status,
     String? chatId,
     List<Message>? messages,
+    String? nextMessageCursor,
+    bool clearMessageCursor = false,
+    bool? isLoadingOlder,
     List<GroupMember>? members,
+    Set<String>? typingUserIds,
     Message? replyTo,
     bool clearReplyTo = false,
     Message? editingMessage,
@@ -63,7 +74,12 @@ class ConversationState extends Equatable {
       status: status ?? this.status,
       chatId: chatId ?? this.chatId,
       messages: messages ?? this.messages,
+      nextMessageCursor: clearMessageCursor
+          ? null
+          : (nextMessageCursor ?? this.nextMessageCursor),
+      isLoadingOlder: isLoadingOlder ?? this.isLoadingOlder,
       members: members ?? this.members,
+      typingUserIds: typingUserIds ?? this.typingUserIds,
       replyTo: clearReplyTo ? null : (replyTo ?? this.replyTo),
       editingMessage:
           clearEditing ? null : (editingMessage ?? this.editingMessage),
@@ -82,7 +98,10 @@ class ConversationState extends Equatable {
         status,
         chatId,
         messages,
+        nextMessageCursor,
+        isLoadingOlder,
         members,
+        typingUserIds,
         replyTo,
         editingMessage,
         isRecordingVoice,

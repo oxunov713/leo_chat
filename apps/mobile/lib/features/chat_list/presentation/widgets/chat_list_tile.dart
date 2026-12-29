@@ -19,12 +19,15 @@ class ChatListTile extends StatelessWidget {
   final VoidCallback onTap;
 
   String _formatTime(DateTime dateTime) {
+    final local = dateTime.toLocal();
     final now = DateTime.now();
-    final diff = now.difference(dateTime);
-    if (diff.inDays >= 1) {
-      return '${dateTime.day.toString().padLeft(2, '0')}.${dateTime.month.toString().padLeft(2, '0')}';
+    final isToday = local.year == now.year &&
+        local.month == now.month &&
+        local.day == now.day;
+    if (!isToday) {
+      return '${local.day.toString().padLeft(2, '0')}.${local.month.toString().padLeft(2, '0')}';
     }
-    return '${dateTime.hour.toString().padLeft(2, '0')}:${dateTime.minute.toString().padLeft(2, '0')}';
+    return '${local.hour.toString().padLeft(2, '0')}:${local.minute.toString().padLeft(2, '0')}';
   }
 
   @override

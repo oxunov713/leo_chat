@@ -6,6 +6,9 @@ import 'package:leo_chat/features/auth/presentation/bloc/auth_bloc.dart';
 import 'package:leo_chat/features/auth/presentation/bloc/auth_event.dart';
 import 'package:leo_chat/features/auth/presentation/bloc/auth_state.dart';
 import 'package:leo_chat/features/chat_list/data/repositories/mock_chat_list_repository.dart';
+import 'package:leo_chat/features/chat_list/domain/entities/chat_page.dart';
+import 'package:leo_chat/features/chat_list/domain/entities/chat_summary.dart';
+import 'package:leo_chat/features/chat_list/domain/entities/chat_type.dart';
 import 'package:leo_chat/features/chat_list/presentation/bloc/chat_list_bloc.dart';
 import 'package:leo_chat/features/chat_list/presentation/bloc/chat_list_event.dart';
 import 'package:leo_chat/features/chat_list/presentation/bloc/chat_list_state.dart';
@@ -37,9 +40,8 @@ void main() {
     blocTest<AuthBloc, AuthState>(
       'emits errorMessage when unconfigured social provider is tapped',
       build: () => AuthBloc(authRepository: MockAuthRepository()),
-      act: (bloc) => bloc.add(
-        const AuthProviderSignInRequested(AuthProviderType.google),
-      ),
+      act: (bloc) =>
+          bloc.add(const AuthProviderSignInRequested(AuthProviderType.google)),
       wait: const Duration(milliseconds: 400),
       expect: () => [
         isA<AuthState>().having((s) => s.isSubmitting, 'isSubmitting', true),
@@ -66,6 +68,25 @@ void main() {
         expect(bloc.state.filteredChats.first.title, 'Madina Alimova');
       },
     );
+
+    blocTest<ChatListBloc, ChatListState>(
+      'loads the next chat page and appends without duplicates',
+      build: () => ChatListBloc(chatListRepository: _PaginatedChatRepository()),
+      act: (bloc) async {
+        bloc.add(const ChatListLoadRequested());
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+        bloc.add(const ChatListLoadMoreRequested());
+      },
+      wait: const Duration(milliseconds: 50),
+      verify: (bloc) {
+        expect(bloc.state.allChats.map((chat) => chat.id), [
+          'chat_a',
+          'chat_b',
+        ]);
+        expect(bloc.state.hasMoreChats, isFalse);
+        expect(bloc.state.isLoadingMore, isFalse);
+      },
+    );
   });
 
   group('ConversationBloc', () {
@@ -88,4 +109,31 @@ void main() {
       },
     );
   });
+}
+
+class _PaginatedChatRepository extends MockChatListRepository {
+  static final _first = ChatSummary(
+    id: 'chat_a',
+    title: 'First',
+    type: ChatType.direct,
+    lastMessage: 'First message',
+    lastMessageAt: DateTime.utc(2026, 1, 1),
+    unreadCount: 0,
+  );
+  static final _second = ChatSummary(
+    id: 'chat_b',
+    title: 'Second',
+    type: ChatType.direct,
+    lastMessage: 'Second message',
+    lastMessageAt: DateTime.utc(2026, 1, 2),
+    unreadCount: 0,
+  );
+
+  @override
+  Future<ChatPage> getChats({bool forceRefresh = false, String? before}) async {
+    if (before == null) {
+      return ChatPage(items: [_first], nextCursor: 'next-page');
+    }
+    return ChatPage(items: [_second], nextCursor: null);
+  }
 }

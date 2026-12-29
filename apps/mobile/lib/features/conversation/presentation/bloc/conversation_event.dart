@@ -22,6 +22,10 @@ final class ConversationLoadRequested extends ConversationEvent {
   List<Object?> get props => [chatId, isGroup];
 }
 
+final class ConversationLoadOlderRequested extends ConversationEvent {
+  const ConversationLoadOlderRequested();
+}
+
 final class ConversationTextSent extends ConversationEvent {
   const ConversationTextSent(this.text);
 

@@ -169,11 +169,14 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
         label: '[GoogleAuth] Google sign-in stack',
         stackTrace: stackTrace,
       );
+      final description = error.description ?? error.toString();
+      final message = description.contains('28444')
+          ? 'Google Android OAuth sozlamasi mos emas. GOOGLE_CLIENT_ID sifatida Web application client ID bering; Android OAuth client esa uz.leochat.leo_chat package va o‘rnatilgan build imzosining SHA-1 qiymatiga mos bo‘lsin.'
+          : 'Google sign-in failed: ${error.code} — $description';
       emit(
         state.copyWith(
           status: AuthStatus.unauthenticated,
-          errorMessage:
-              'Google sign-in failed: ${error.code} — ${error.description ?? error.toString()}',
+          errorMessage: message,
           isSubmitting: false,
         ),
       );

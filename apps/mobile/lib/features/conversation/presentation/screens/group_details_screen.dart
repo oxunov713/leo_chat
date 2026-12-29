@@ -6,6 +6,7 @@ import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/theme/app_typography.dart';
 import '../../../../core/widgets/ios_avatar.dart';
 import '../../domain/entities/group_member.dart';
+import 'peer_profile_screen.dart';
 
 /// Displays group metadata and participant list with online & admin badges.
 class GroupDetailsScreen extends StatelessWidget {
@@ -78,6 +79,21 @@ class GroupDetailsScreen extends StatelessWidget {
                               ),
                             )
                           : null,
+                      trailing: member.isCurrentUser
+                          ? null
+                          : const CupertinoListTileChevron(),
+                      onTap: member.isCurrentUser
+                          ? null
+                          : () {
+                              Navigator.of(context).push(
+                                CupertinoPageRoute<void>(
+                                  builder: (_) => PeerProfileScreen(
+                                    displayName: member.fullName,
+                                    peer: member,
+                                  ),
+                                ),
+                              );
+                            },
                     ),
                   )
                   .toList(),

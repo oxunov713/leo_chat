@@ -17,6 +17,7 @@ external void _telegramLoginAuth(
 extension type _TelegramAuthOptions._(JSObject _) implements JSObject {
   external factory _TelegramAuthOptions({
     @JS('client_id') required int clientId,
+    JSAny? scope,
     String? nonce,
   });
 }
@@ -47,6 +48,7 @@ Future<TelegramAuthCredential> obtainTelegramCredential({
   try {
     final options = _TelegramAuthOptions(
       clientId: numericClientId,
+      scope: <JSString>['profile'.toJS].toJS,
       nonce: nonce,
     );
 
@@ -99,9 +101,8 @@ Future<TelegramAuthCredential> obtainTelegramCredential({
 
   return completer.future.timeout(
     const Duration(seconds: 45),
-    onTimeout: () => throw const UnauthorizedFailure(
-      'Telegram orqali kirish vaqti tugadi.',
-    ),
+    onTimeout: () =>
+        throw const UnauthorizedFailure('Telegram orqali kirish vaqti tugadi.'),
   );
 }
 

@@ -52,9 +52,24 @@ For an Android emulator, run from this directory:
 flutter run --dart-define=USE_MOCK_DATA=false --dart-define=API_BASE_URL=http://10.0.2.2:8080 --dart-define=WS_BASE_URL=ws://10.0.2.2:8080/api/v1/realtime --dart-define=GOOGLE_CLIENT_ID=YOUR_WEB_OAUTH_CLIENT_ID --dart-define=TELEGRAM_BOT_ID=YOUR_TELEGRAM_CLIENT_ID
 ```
 
-`GOOGLE_CLIENT_ID` is the public Web OAuth client ID and must also be set as backend `GOOGLE_CLIENT_ID`. Android OAuth credentials must register package `uz.leochat.leo_chat` with the local debug SHA-1. For iOS, provide `GOOGLE_IOS_CLIENT_ID` and register the iOS URL scheme from that client in `ios/Runner/Info.plist`.
+`GOOGLE_CLIENT_ID` must be the public **Web application** OAuth client ID and must also be set as backend `GOOGLE_CLIENT_ID`; Android uses it as `serverClientId`. Separately create an Android OAuth client for package `uz.leochat.leo_chat` and register the SHA-1 of the certificate that signs the installed APK (the current release build uses the local debug signing key). Error 28444 means this Android registration or the web client ID does not match. For iOS, provide `GOOGLE_IOS_CLIENT_ID` and register the iOS URL scheme from that client in `ios/Runner/Info.plist`.
 
-Set backend `TELEGRAM_CLIENT_ID` and `TELEGRAM_CLIENT_SECRET` from Telegram Login in `@BotFather`; `TELEGRAM_BOT_ID` is the public client ID used by Flutter and must match. Register `leochat://telegram-auth` as the native redirect URI. In BotFather, add `https://leochatt.netlify.app` as an allowed website origin and `https://leochatt.netlify.app/` as the web redirect URI. See `backend/DEPLOY.md` for deployment setup.
+Set backend `TELEGRAM_CLIENT_ID` and `TELEGRAM_CLIENT_SECRET` from Telegram Login in `@BotFather`; Flutter accepts either `TELEGRAM_BOT_ID` or `TELEGRAM_CLIENT_ID` as the public client ID. Register `leochat://telegram-auth` as the native redirect URI. For web login, add the deployed Cloudflare Pages domain as an allowed website origin in BotFather and configure the corresponding web redirect URI there. The web build serves `same-origin-allow-popups` so Telegram can return its popup callback. Add the same deployed web origin to the Google OAuth client's authorized JavaScript origins and backend `CORS_ALLOWED_ORIGINS`; missing backend CORS permission appears as a browser network error after Google account selection. See `backend/DEPLOY.md` for backend deployment setup.
+
+## Cloudflare Pages web deployment
+
+The Flutter web app is a static single-page application. Build it locally from `apps/mobile` with the production API URL and public provider IDs supplied through `--dart-define`, then upload the contents of `build/web` using Cloudflare Pages Direct Upload. For example:
+
+```powershell
+flutter build web --release `
+  --dart-define=USE_MOCK_DATA=false `
+  --dart-define=API_BASE_URL=https://YOUR_API_HOST `
+  --dart-define=WS_BASE_URL=wss://YOUR_API_HOST/api/v1/realtime `
+  --dart-define=GOOGLE_CLIENT_ID=YOUR_WEB_OAUTH_CLIENT_ID `
+  --dart-define=TELEGRAM_BOT_ID=YOUR_TELEGRAM_CLIENT_ID
+```
+
+In Cloudflare, create a Pages project with **Direct Upload** and select `apps/mobile/build/web` (the directory containing `index.html`) as the upload. After the first deploy, register the assigned `*.pages.dev` origin in Google OAuth and Telegram BotFather; repeat that for a custom domain if one is added. Workers Builds does not include Flutter in its standard build image, so connecting this repository to Workers Builds with an empty build command will not compile the Flutter app.
 
 For an iOS simulator, use `http://localhost:8080` and `ws://localhost:8080/api/v1/realtime` as the API and WebSocket URLs. A physical phone needs the computer's LAN IP instead of `localhost`.
 

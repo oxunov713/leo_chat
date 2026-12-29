@@ -3,13 +3,19 @@ import 'dart:async';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../../core/error/app_failure.dart';
+import '../../../../core/l10n/app_strings.dart';
+import '../../../../core/network/realtime_service.dart';
+import '../../data/repositories/mock_call_repository.dart';
 import '../../domain/entities/call_types.dart';
 import '../../domain/repositories/call_repository.dart';
 import 'call_event.dart';
 import 'call_state.dart';
 
 class CallBloc extends Bloc<CallEvent, CallState> {
-  CallBloc({required this._callRepository}) : super(const CallState()) {
+  CallBloc({
+    required this._callRepository,
+    RealtimeService? realtimeService,
+  }) : super(const CallState()) {
     on<OutgoingCallStarted>(_onOutgoingCallStarted);
     on<IncomingCallReceived>(_onIncomingCallReceived);
     on<CallAccepted>(_onCallAccepted);
@@ -18,33 +24,51 @@ class CallBloc extends Bloc<CallEvent, CallState> {
     on<CallSpeakerToggled>(_onSpeakerToggled);
     on<CallCameraToggled>(_onCameraToggled);
     on<CallDurationTicked>(_onDurationTicked);
+    on<CallRealtimeEventReceived>(_onRealtimeEvent);
+    on<CallRemoteJoined>(_onRemoteJoined);
+
+    _realtimeSub = realtimeService?.events.listen((payload) {
+      add(CallRealtimeEventReceived(payload));
+    });
+    _remoteUidSub = _callRepository.remoteUidChanges.listen((uid) {
+      if (uid != null) {
+        add(const CallRemoteJoined());
+      }
+    });
   }
 
   final CallRepository _callRepository;
+  StreamSubscription<Map<String, dynamic>>? _realtimeSub;
+  StreamSubscription<int?>? _remoteUidSub;
   Timer? _durationTimer;
 
   Future<void> _onOutgoingCallStarted(
     OutgoingCallStarted event,
     Emitter<CallState> emit,
   ) async {
+    emit(state.copyWith(clearError: true));
     try {
       final session = await _callRepository.startOutgoingCall(
         peerName: event.peerName,
         type: event.type,
+        conversationId: event.conversationId,
       );
       emit(CallState(session: session));
 
-      // Transition to active in mock preview after brief ring.
-      await Future<void>.delayed(const Duration(seconds: 1));
-      if (state.session?.callId == session.callId &&
-          state.session?.status == CallStatus.connecting) {
-        emit(CallState(
-          session: state.session!.copyWith(status: CallStatus.active),
-        ));
-        _startTimer();
+      if (_callRepository is MockCallRepository) {
+        await Future<void>.delayed(const Duration(seconds: 1));
+        if (state.session?.callId == session.callId &&
+            state.session?.status == CallStatus.connecting) {
+          emit(CallState(
+            session: state.session!.copyWith(status: CallStatus.active),
+          ));
+          _startTimer();
+        }
       }
-    } on AppFailure {
-      emit(const CallState());
+    } on AppFailure catch (e) {
+      emit(CallState(errorMessage: e.message));
+    } catch (_) {
+      emit(const CallState(errorMessage: AppStrings.unknownError));
     }
   }
 
@@ -52,14 +76,19 @@ class CallBloc extends Bloc<CallEvent, CallState> {
     IncomingCallReceived event,
     Emitter<CallState> emit,
   ) async {
+    emit(state.copyWith(clearError: true));
     try {
       final session = await _callRepository.receiveIncomingCall(
         peerName: event.peerName,
         type: event.type,
+        callId: event.callId,
+        conversationId: event.conversationId,
       );
       emit(CallState(session: session));
-    } on AppFailure {
-      emit(const CallState());
+    } on AppFailure catch (e) {
+      emit(CallState(errorMessage: e.message));
+    } catch (_) {
+      emit(const CallState(errorMessage: AppStrings.unknownError));
     }
   }
 
@@ -69,11 +98,18 @@ class CallBloc extends Bloc<CallEvent, CallState> {
   ) async {
     final current = state.session;
     if (current == null) return;
-    await _callRepository.acceptCall(current.callId);
-    emit(CallState(
-      session: current.copyWith(status: CallStatus.active, elapsedSeconds: 0),
-    ));
-    _startTimer();
+    emit(state.copyWith(clearError: true));
+    try {
+      await _callRepository.acceptCall(current.callId);
+      emit(CallState(
+        session: current.copyWith(status: CallStatus.active, elapsedSeconds: 0),
+      ));
+      _startTimer();
+    } on AppFailure catch (e) {
+      emit(CallState(errorMessage: e.message));
+    } catch (_) {
+      emit(const CallState(errorMessage: AppStrings.unknownError));
+    }
   }
 
   Future<void> _onCallDeclinedOrEnded(
@@ -88,26 +124,37 @@ class CallBloc extends Bloc<CallEvent, CallState> {
     emit(const CallState());
   }
 
-  void _onMuteToggled(CallMuteToggled event, Emitter<CallState> emit) {
+  Future<void> _onMuteToggled(
+    CallMuteToggled event,
+    Emitter<CallState> emit,
+  ) async {
     final current = state.session;
     if (current == null) return;
-    emit(CallState(session: current.copyWith(isMuted: !current.isMuted)));
+    final nextMuted = !current.isMuted;
+    await _callRepository.setMuted(nextMuted);
+    emit(CallState(session: current.copyWith(isMuted: nextMuted)));
   }
 
-  void _onSpeakerToggled(CallSpeakerToggled event, Emitter<CallState> emit) {
+  Future<void> _onSpeakerToggled(
+    CallSpeakerToggled event,
+    Emitter<CallState> emit,
+  ) async {
     final current = state.session;
     if (current == null) return;
-    emit(CallState(
-      session: current.copyWith(isSpeakerOn: !current.isSpeakerOn),
-    ));
+    final nextSpeaker = !current.isSpeakerOn;
+    await _callRepository.setSpeaker(nextSpeaker);
+    emit(CallState(session: current.copyWith(isSpeakerOn: nextSpeaker)));
   }
 
-  void _onCameraToggled(CallCameraToggled event, Emitter<CallState> emit) {
+  Future<void> _onCameraToggled(
+    CallCameraToggled event,
+    Emitter<CallState> emit,
+  ) async {
     final current = state.session;
     if (current == null) return;
-    emit(CallState(
-      session: current.copyWith(isCameraOn: !current.isCameraOn),
-    ));
+    final nextCamera = !current.isCameraOn;
+    await _callRepository.setCameraEnabled(nextCamera);
+    emit(CallState(session: current.copyWith(isCameraOn: nextCamera)));
   }
 
   void _onDurationTicked(CallDurationTicked event, Emitter<CallState> emit) {
@@ -116,6 +163,60 @@ class CallBloc extends Bloc<CallEvent, CallState> {
     emit(CallState(
       session: current.copyWith(elapsedSeconds: event.seconds),
     ));
+  }
+
+  void _onRemoteJoined(CallRemoteJoined event, Emitter<CallState> emit) {
+    final current = state.session;
+    if (current == null || current.status == CallStatus.active) return;
+    emit(CallState(
+      session: current.copyWith(status: CallStatus.active, elapsedSeconds: 0),
+    ));
+    _startTimer();
+  }
+
+  Future<void> _onRealtimeEvent(
+    CallRealtimeEventReceived event,
+    Emitter<CallState> emit,
+  ) async {
+    final payload = event.payload;
+    final type = payload['type'] as String?;
+    final call = payload['call'] as Map<String, dynamic>?;
+    if (call == null) return;
+
+    final callId = call['id'] as String?;
+    if (callId == null) return;
+
+    if (type == 'call.incoming') {
+      if (state.session != null) return;
+      final mediaKind = call['media_kind'] as String?;
+      final callType =
+          mediaKind == 'video' ? CallType.video : CallType.audio;
+      add(
+        IncomingCallReceived(
+          peerName: 'Kiruvchi qo‘ng‘iroq',
+          type: callType,
+          callId: callId,
+          conversationId: call['conversation_id'] as String?,
+        ),
+      );
+    } else if (type == 'call.updated') {
+      final current = state.session;
+      if (current == null || current.callId != callId) return;
+      final status = call['status'] as String?;
+      if (status == 'active' && current.status != CallStatus.active) {
+        emit(CallState(
+          session: current.copyWith(
+            status: CallStatus.active,
+            elapsedSeconds: 0,
+          ),
+        ));
+        _startTimer();
+      } else if (status == 'ended' || status == 'missed') {
+        _durationTimer?.cancel();
+        await _callRepository.endCall(callId);
+        emit(const CallState());
+      }
+    }
   }
 
   void _startTimer() {
@@ -128,8 +229,10 @@ class CallBloc extends Bloc<CallEvent, CallState> {
   }
 
   @override
-  Future<void> close() {
+  Future<void> close() async {
     _durationTimer?.cancel();
+    await _realtimeSub?.cancel();
+    await _remoteUidSub?.cancel();
     return super.close();
   }
 }

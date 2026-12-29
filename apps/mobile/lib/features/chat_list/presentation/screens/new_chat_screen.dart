@@ -45,7 +45,7 @@ class _NewChatScreenState extends State<NewChatScreen> {
   }
 
   Future<void> _onSearchChanged(String query) async {
-    final trimmed = query.trim();
+    final trimmed = query.trim().replaceFirst(RegExp(r'^@+'), '');
     if (trimmed.length < 2) {
       setState(() {
         _results = const [];

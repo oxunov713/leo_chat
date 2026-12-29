@@ -10,23 +10,35 @@ sealed class CallEvent extends Equatable {
 }
 
 final class OutgoingCallStarted extends CallEvent {
-  const OutgoingCallStarted({required this.peerName, required this.type});
+  const OutgoingCallStarted({
+    required this.peerName,
+    required this.type,
+    this.conversationId,
+  });
 
   final String peerName;
   final CallType type;
+  final String? conversationId;
 
   @override
-  List<Object?> get props => [peerName, type];
+  List<Object?> get props => [peerName, type, conversationId];
 }
 
 final class IncomingCallReceived extends CallEvent {
-  const IncomingCallReceived({required this.peerName, required this.type});
+  const IncomingCallReceived({
+    required this.peerName,
+    required this.type,
+    this.callId,
+    this.conversationId,
+  });
 
   final String peerName;
   final CallType type;
+  final String? callId;
+  final String? conversationId;
 
   @override
-  List<Object?> get props => [peerName, type];
+  List<Object?> get props => [peerName, type, callId, conversationId];
 }
 
 final class CallAccepted extends CallEvent {
@@ -56,4 +68,17 @@ final class CallDurationTicked extends CallEvent {
 
   @override
   List<Object?> get props => [seconds];
+}
+
+final class CallRealtimeEventReceived extends CallEvent {
+  const CallRealtimeEventReceived(this.payload);
+
+  final Map<String, dynamic> payload;
+
+  @override
+  List<Object?> get props => [payload];
+}
+
+final class CallRemoteJoined extends CallEvent {
+  const CallRemoteJoined();
 }

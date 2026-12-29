@@ -1,4 +1,5 @@
 import '../../../profile/domain/entities/user_profile.dart';
+import '../../domain/entities/chat_page.dart';
 import '../../domain/entities/chat_summary.dart';
 import '../../domain/entities/chat_type.dart';
 import '../../domain/repositories/chat_list_repository.dart';
@@ -46,9 +47,22 @@ class MockChatListRepository implements ChatListRepository {
   ];
 
   @override
-  Future<List<ChatSummary>> getChats() async {
+  Future<ChatPage> getChats({bool forceRefresh = false, String? before}) async {
     await Future<void>.delayed(const Duration(milliseconds: 300));
-    return List<ChatSummary>.unmodifiable(_chats);
+    return ChatPage(
+      items: List<ChatSummary>.unmodifiable(_chats),
+      nextCursor: null,
+    );
+  }
+
+  @override
+  Future<List<ChatSummary>> syncChats() async => const [];
+
+  @override
+  void replaceCachedChats(List<ChatSummary> chats) {
+    _chats
+      ..clear()
+      ..addAll(chats);
   }
 
   @override
@@ -80,9 +94,11 @@ class MockChatListRepository implements ChatListRepository {
       ),
     ];
     return mockUsers
-        .where((u) =>
-            u.fullName.toLowerCase().contains(q) ||
-            u.username.toLowerCase().contains(q))
+        .where(
+          (u) =>
+              u.fullName.toLowerCase().contains(q) ||
+              u.username.toLowerCase().contains(q),
+        )
         .toList();
   }
 
