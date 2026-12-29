@@ -3,6 +3,7 @@ package realtime
 import (
 	"bufio"
 	"context"
+	"crypto/rand"
 	"crypto/sha1"
 	"encoding/base64"
 	"encoding/binary"
@@ -16,17 +17,24 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"time"
 )
 
 const maxFrame = 64 << 10
 
 var wsGUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 
+type wsTicket struct {
+	userID    string
+	expiresAt time.Time
+}
+
 type Hub struct {
 	db             *pgxpool.Pool
 	auth           *auth.Service
 	mu             sync.RWMutex
 	peers          map[*peer]struct{}
+	tickets        map[string]wsTicket
 	allowedOrigins []string
 }
 type peer struct {
@@ -38,14 +46,73 @@ type peer struct {
 }
 
 func New(db *pgxpool.Pool, a *auth.Service, allowedOrigins []string) *Hub {
-	return &Hub{db: db, auth: a, peers: map[*peer]struct{}{}, allowedOrigins: allowedOrigins}
+	return &Hub{
+		db:             db,
+		auth:           a,
+		peers:          map[*peer]struct{}{},
+		tickets:        map[string]wsTicket{},
+		allowedOrigins: allowedOrigins,
+	}
 }
+
+func (h *Hub) IssueTicket(w http.ResponseWriter, r *http.Request) {
+	uid, err := h.auth.Authenticate(auth.BearerToken(r))
+	if err != nil {
+		httpx.WriteJSON(w, 401, httpx.ErrorBody("unauthorized", "Sign in again to continue."))
+		return
+	}
+	raw := make([]byte, 24)
+	if _, err := rand.Read(raw); err != nil {
+		httpx.WriteJSON(w, 500, httpx.ErrorBody("internal_error", "Could not issue realtime ticket."))
+		return
+	}
+	ticket := base64.RawURLEncoding.EncodeToString(raw)
+	now := time.Now().UTC()
+
+	h.mu.Lock()
+	for k, v := range h.tickets {
+		if now.After(v.expiresAt) {
+			delete(h.tickets, k)
+		}
+	}
+	h.tickets[ticket] = wsTicket{userID: uid, expiresAt: now.Add(30 * time.Second)}
+	h.mu.Unlock()
+
+	httpx.WriteJSON(w, 200, map[string]any{"ticket": ticket, "expires_in": 30})
+}
+
+func (h *Hub) consumeTicket(ticket string) (string, bool) {
+	ticket = strings.TrimSpace(ticket)
+	if ticket == "" {
+		return "", false
+	}
+	now := time.Now().UTC()
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	entry, ok := h.tickets[ticket]
+	if ok {
+		delete(h.tickets, ticket)
+	}
+	if !ok || now.After(entry.expiresAt) {
+		return "", false
+	}
+	return entry.userID, true
+}
+
 func (h *Hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if !httpx.OriginAllowed(r.Header.Get("Origin"), h.allowedOrigins) {
 		httpx.WriteJSON(w, 403, httpx.ErrorBody("origin_not_allowed", "This website is not allowed to connect."))
 		return
 	}
-	uid, e := h.auth.Authenticate(auth.BearerToken(r))
+	var uid string
+	var e error
+	if token := auth.BearerToken(r); token != "" {
+		uid, e = h.auth.Authenticate(token)
+	} else if ticketUID, ok := h.consumeTicket(r.URL.Query().Get("ticket")); ok {
+		uid = ticketUID
+	} else {
+		e = auth.ErrInvalidToken
+	}
 	if e != nil {
 		httpx.WriteJSON(w, 401, httpx.ErrorBody("unauthorized", "Sign in again to continue."))
 		return
@@ -77,9 +144,24 @@ func (h *Hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	p := &peer{conn: conn, rw: rw, user: uid, subs: map[string]bool{}}
 	h.mu.Lock()
+	wasOnline := h.userOnlineLocked(uid)
 	h.peers[p] = struct{}{}
 	h.mu.Unlock()
-	defer func() { h.mu.Lock(); delete(h.peers, p); h.mu.Unlock(); _ = conn.Close() }()
+	if !wasOnline {
+		h.broadcastPresence(uid, true, nil)
+	}
+	defer func() {
+		h.mu.Lock()
+		delete(h.peers, p)
+		stillOnline := h.userOnlineLocked(uid)
+		h.mu.Unlock()
+		_ = conn.Close()
+		if !stillOnline {
+			lastSeen := time.Now().UTC()
+			_, _ = h.db.Exec(context.Background(), `UPDATE users SET last_seen_at=$2 WHERE id=$1`, uid, lastSeen)
+			h.broadcastPresence(uid, false, &lastSeen)
+		}
+	}()
 	for {
 		op, data, e := readFrame(rw.Reader)
 		if e != nil {
@@ -112,11 +194,17 @@ func (h *Hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				p.mu.Lock()
 				p.subs[in.ConversationID] = true
 				p.mu.Unlock()
+				h.sendPresenceSnapshot(r.Context(), p, in.ConversationID)
 			case "conversation.unsubscribe":
 				p.mu.Lock()
 				delete(p.subs, in.ConversationID)
 				p.mu.Unlock()
 			case "typing.set":
+				var member bool
+				if err := h.db.QueryRow(r.Context(), `SELECT EXISTS(SELECT 1 FROM conversation_members WHERE conversation_id=$1 AND user_id=$2)`, in.ConversationID, uid).Scan(&member); err != nil || !member {
+					_ = p.event(map[string]any{"type": "error", "code": "forbidden", "message": "Conversation is not accessible."})
+					continue
+				}
 				h.broadcast(r.Context(), in.ConversationID, map[string]any{"type": "typing.changed", "conversation_id": in.ConversationID, "user_id": uid, "is_typing": in.IsTyping})
 			case "ping":
 				_ = p.event(map[string]any{"type": "pong", "nonce": in.Nonce})
@@ -126,6 +214,73 @@ func (h *Hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 }
+
+func (h *Hub) userOnlineLocked(userID string) bool {
+	for p := range h.peers {
+		if p.user == userID {
+			return true
+		}
+	}
+	return false
+}
+
+func (h *Hub) IsOnline(userID string) bool {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	return h.userOnlineLocked(userID)
+}
+
+func (h *Hub) sendPresenceSnapshot(ctx context.Context, p *peer, conversationID string) {
+	rows, err := h.db.Query(ctx, `SELECT u.id,u.last_seen_at FROM conversation_members m JOIN users u ON u.id=m.user_id WHERE m.conversation_id=$1`, conversationID)
+	if err != nil {
+		return
+	}
+	defer rows.Close()
+	users := []map[string]any{}
+	for rows.Next() {
+		var userID string
+		var lastSeen *time.Time
+		if rows.Scan(&userID, &lastSeen) != nil {
+			continue
+		}
+		isOnline := h.IsOnline(userID)
+		users = append(users, map[string]any{
+			"user_id":      userID,
+			"is_online":    isOnline,
+			"last_seen_at": lastSeen,
+		})
+	}
+	_ = p.event(map[string]any{
+		"type":            "presence.snapshot",
+		"conversation_id": conversationID,
+		"users":           users,
+	})
+}
+
+func (h *Hub) broadcastPresence(userID string, isOnline bool, lastSeen *time.Time) {
+	rows, err := h.db.Query(context.Background(), `SELECT conversation_id FROM conversation_members WHERE user_id=$1`, userID)
+	if err != nil {
+		return
+	}
+	var conversationIDs []string
+	for rows.Next() {
+		var conversationID string
+		if rows.Scan(&conversationID) == nil {
+			conversationIDs = append(conversationIDs, conversationID)
+		}
+	}
+	rows.Close()
+	for _, conversationID := range conversationIDs {
+		h.broadcast(context.Background(), conversationID, map[string]any{
+			"type":            "presence.changed",
+			"conversation_id": conversationID,
+			"user_id":         userID,
+			"is_online":       isOnline,
+			"last_seen_at":    lastSeen,
+		})
+	}
+}
+
 func (h *Hub) Broadcast(ctx context.Context, conversationID string, event any) {
 	h.broadcast(ctx, conversationID, event)
 }

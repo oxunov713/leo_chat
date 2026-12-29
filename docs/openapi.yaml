@@ -236,16 +236,22 @@ paths:
       parameters:
         - in: query
           name: before
-          schema: { type: string, format: date-time }
+          description: Opaque cursor returned as `next_cursor` by the previous page.
+          schema: { type: string }
+        - in: query
+          name: after
+          description: Opaque conversation sync cursor. Returns conversations updated after this cursor in ascending order; use `next_cursor` to continue the delta page.
+          schema: { type: string }
         - in: query
           name: limit
-          schema: { type: integer, minimum: 1, maximum: 100, default: 30 }
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
       responses:
         '200':
           description: Conversation page
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/ConversationPage' }
+              schema: { $ref: '#/components/schemas/ConversationListPage' }
+        '400': { description: Invalid conversation cursor }
     post:
       tags: [Conversations]
       summary: Create a direct conversation or group
@@ -334,7 +340,7 @@ paths:
                 properties:
                   items:
                     type: array
-                    items: { $ref: '#/components/schemas/ConversationMember' }
+                    items: { $ref: '#/components/schemas/ConversationMemberSummary' }
     post:
       tags: [Conversations]
       summary: Add members to a group
@@ -375,7 +381,8 @@ paths:
       parameters:
         - in: query
           name: before
-          schema: { type: string, format: date-time }
+          description: Opaque cursor returned as next_cursor by the previous page.
+          schema: { type: string }
         - in: query
           name: limit
           schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
@@ -385,6 +392,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/MessagePage' }
+        '400': { description: Invalid message cursor }
     post:
       tags: [Messages]
       summary: Send a text or audio message
@@ -518,6 +526,22 @@ paths:
         '200': { description: Audio bytes }
         '206': { description: Partial audio bytes for range requests }
         '404': { $ref: '#/components/responses/NotFound' }
+  /realtime/ticket:
+    post:
+      tags: [Auth]
+      summary: Issue a short-lived single-use WebSocket ticket for browser clients
+      responses:
+        '200':
+          description: Short-lived WebSocket ticket
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ticket, expires_in]
+                properties:
+                  ticket: { type: string }
+                  expires_in: { type: integer }
+        '401': { $ref: '#/components/responses/Unauthorized' }
   /calls:
     post:
       tags: [Calls]
@@ -665,12 +689,27 @@ components:
         user: { $ref: '#/components/schemas/User' }
     ConversationMember:
       type: object
-      required: [user, role, joined_at]
+      required: [user, role, joined_at, is_online]
       properties:
         user: { $ref: '#/components/schemas/User' }
         role: { type: string, enum: [owner, admin, member] }
         joined_at: { type: string, format: date-time }
         last_read_message_id: { type: [string, 'null'], format: uuid }
+        is_online: { type: boolean, description: Whether the member has a live WebSocket connection on this backend instance }
+        last_seen_at: { type: [string, 'null'], format: date-time }
+    ConversationMemberSummary:
+      type: object
+      required: [id, username, first_name, last_name, bio, role, joined_at, is_online]
+      properties:
+        id: { type: string, format: uuid }
+        username: { $ref: '#/components/schemas/Username' }
+        first_name: { type: string }
+        last_name: { type: string }
+        bio: { type: string }
+        role: { type: string, enum: [owner, admin, member] }
+        joined_at: { type: string, format: date-time }
+        is_online: { type: boolean }
+        last_seen_at: { type: [string, 'null'], format: date-time }
     Conversation:
       type: object
       required: [id, kind, members, created_at, unread_count]
@@ -695,6 +734,54 @@ components:
           type: array
           items: { $ref: '#/components/schemas/Conversation' }
         next_cursor: { type: [string, 'null'] }
+    ConversationListItem:
+      type: object
+      required: [id, kind, created_by, created_at, updated_at, member_count, unread_count]
+      properties:
+        id: { type: string, format: uuid }
+        kind: { type: string, enum: [direct, group] }
+        title: { type: [string, 'null'] }
+        created_by: { type: string, format: uuid }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+        member_count: { type: integer, minimum: 1 }
+        unread_count: { type: integer, minimum: 0 }
+        last_message:
+          oneOf:
+            - $ref: '#/components/schemas/ConversationLastMessage'
+            - type: 'null'
+        other_user:
+          oneOf:
+            - $ref: '#/components/schemas/ConversationPeer'
+            - type: 'null'
+    ConversationListPage:
+      type: object
+      required: [items, next_cursor, sync_cursor]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/ConversationListItem' }
+        next_cursor: { type: [string, 'null'] }
+        sync_cursor: { type: [string, 'null'], description: Initial response gives the newest baseline cursor; delta responses give the cursor through the returned items. }
+    ConversationLastMessage:
+      type: object
+      required: [id, sender_id, kind, deleted_at, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        sender_id: { type: string, format: uuid }
+        kind: { type: string, enum: [text, voice, audio, system] }
+        body: { type: [string, 'null'] }
+        deleted_at: { type: [string, 'null'], format: date-time }
+        created_at: { type: string, format: date-time }
+    ConversationPeer:
+      type: object
+      required: [id, username, first_name, last_name, avatar_url]
+      properties:
+        id: { type: string, format: uuid }
+        username: { type: string }
+        first_name: { type: string }
+        last_name: { type: string }
+        avatar_url: { type: [string, 'null'], format: uri }
     Message:
       type: object
       required: [id, conversation_id, sender, kind, created_at, is_edited, is_deleted]

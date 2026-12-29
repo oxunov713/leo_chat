@@ -1,0 +1,29 @@
+{
+	"nodes":[
+		{"id":"2000000000000000","type":"group","x":520,"y":0,"width":440,"height":620,"color":"4","label":"Go Modular Monolith (backend)"},
+		{"id":"1000000000000000","type":"group","x":0,"y":0,"width":420,"height":620,"color":"5","label":"Flutter Client (apps/mobile)"},
+		{"id":"3000000000000000","type":"group","x":1060,"y":0,"width":400,"height":420,"color":"6","label":"Data & Infrastructure"},
+		{"id":"4000000000000000","type":"group","x":1060,"y":460,"width":400,"height":160,"color":"2","label":"Ochiq ishlar / Roadmap"},
+		{"id":"1000000000000001","type":"text","text":"## Cupertino UI + BLoC\n- `apps/mobile/lib/main.dart`\n- `features/*/presentation/`\n- Auth, ChatList, Chat, Call UI","x":30,"y":40,"width":360,"height":130},
+		{"id":"1000000000000002","type":"text","text":"## Domain & Data\n- `features/*/domain/` (entity, repo)\n- `features/*/data/` (mock & API)\n- `USE_MOCK_DATA` (default: false)","x":30,"y":200,"width":360,"height":130},
+		{"id":"1000000000000003","type":"text","text":"## Network & Realtime\n- `ApiClient` (REST + Bearer JWT)\n- `RealtimeService` (WebSocket JSON)","x":30,"y":360,"width":360,"height":110},
+		{"id":"1000000000000004","type":"text","text":"## Local Cache\n- Flutter Secure Storage\n- Birinchi 50 ta chat + sync cursor","x":30,"y":495,"width":360,"height":100},
+		{"id":"2000000000000001","type":"text","text":"## HTTP API (`/api/v1`)\n- `cmd/api/main.go`\n- `internal/httpapi/server.go`\n- CORS, Security headers, `/healthz`, `/readyz`","x":550,"y":40,"width":380,"height":120},
+		{"id":"2000000000000002","type":"text","text":"## Auth & Session\n- `internal/auth/`\n- Email/parol, Google, Telegram\n- JWT access + refresh sessions","x":550,"y":190,"width":380,"height":120},
+		{"id":"2000000000000003","type":"text","text":"## Chat & Call Lifecycle\n- `internal/chat/`\n- Conversations, members, messages\n- Audio upload & Agora token","x":550,"y":340,"width":380,"height":120},
+		{"id":"5000000000000001","type":"file","file":"Leo Chat - Overview.md","x":0,"y":660,"width":420,"height":100},
+		{"id":"2000000000000004","type":"text","text":"## Realtime Hub\n- `internal/realtime/`\n- Bearer WS auth, subscribe/unsubscribe\n- Typing, ping/pong, message events","x":550,"y":490,"width":380,"height":105},
+		{"id":"3000000000000001","type":"text","text":"## PostgreSQL (`pgxpool`)\n- `users`, `auth_identities`, `refresh_sessions`\n- `conversations`, `conversation_members`\n- `messages`, `attachments`, `call_sessions`\n- `backend/migrations/` (`cmd/migrate`)","x":1090,"y":40,"width":340,"height":165},
+		{"id":"3000000000000002","type":"text","text":"## Media & Hosting\n- Lokal audio: `MEDIA_DIR` (`./data/media`)\n- Local DB: `docker-compose.yml`\n- Backend: Render (`render.yaml`)\n- Web SPA: Cloudflare Pages","x":1090,"y":235,"width":340,"height":155},
+		{"id":"4000000000000001","type":"text","text":"## Keyingi muhim qadamlar\n- Agora RTC mobil integratsiya\n- Web uchun WS auth yechimi\n- Shared Pub/Sub + Object Storage","x":1090,"y":490,"width":340,"height":110}
+	],
+	"edges":[
+		{"id":"e000000000000001","fromNode":"1000000000000001","fromSide":"bottom","toNode":"1000000000000002","toSide":"top"},
+		{"id":"e000000000000002","fromNode":"1000000000000002","fromSide":"bottom","toNode":"1000000000000003","toSide":"top"},
+		{"id":"e000000000000003","fromNode":"1000000000000003","fromSide":"right","toNode":"2000000000000001","toSide":"left","label":"REST /api/v1"},
+		{"id":"e000000000000004","fromNode":"1000000000000003","fromSide":"right","toNode":"2000000000000004","toSide":"left","label":"WebSocket JSON"},
+		{"id":"e000000000000005","fromNode":"2000000000000002","fromSide":"right","toNode":"3000000000000001","toSide":"left","label":"SQL (pgxpool)"},
+		{"id":"e000000000000006","fromNode":"2000000000000003","fromSide":"right","toNode":"3000000000000001","toSide":"left","label":"SQL (pgxpool)"},
+		{"id":"e000000000000007","fromNode":"2000000000000003","fromSide":"right","toNode":"3000000000000002","toSide":"left","label":"Audio files"}
+	]
+}

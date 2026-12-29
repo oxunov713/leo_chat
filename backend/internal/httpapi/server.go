@@ -32,6 +32,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/readyz", s.ready)
 	s.auth.RegisterRoutes(mux)
 	s.chat.RegisterRoutes(mux)
+	mux.HandleFunc("POST /api/v1/realtime/ticket", s.realtime.IssueTicket)
 	mux.Handle("GET /api/v1/realtime", s.realtime)
 	return httpx.CORS(s.allowedOrigins, securityHeaders(mux))
 }

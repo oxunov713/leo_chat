@@ -183,6 +183,17 @@ func (h *HTTPHandler) provider(w http.ResponseWriter, r *http.Request) {
 	}
 	tokens, err := h.service.ProviderLogin(r.Context(), r.PathValue("provider"), in.ProviderToken, in.Nonce, in.Username, r.UserAgent())
 	if err != nil {
+		provider := strings.ToLower(strings.TrimSpace(r.PathValue("provider")))
+		if errors.Is(err, ErrInvalidCredentials) {
+			switch provider {
+			case "google":
+				httpx.WriteJSON(w, http.StatusUnauthorized, httpx.ErrorBody("invalid_provider_token", "Google rejected the ID token. Check that the web client ID in the app build matches GOOGLE_CLIENT_ID on the backend and that this site origin is authorized in Google Cloud."))
+				return
+			case "telegram":
+				httpx.WriteJSON(w, http.StatusUnauthorized, httpx.ErrorBody("invalid_provider_token", "Telegram rejected the ID token. Check that the BotFather client ID matches TELEGRAM_CLIENT_ID and that this website origin is authorized for the bot."))
+				return
+			}
+		}
 		authError(w, err)
 		return
 	}
@@ -201,6 +212,10 @@ func (h *HTTPHandler) telegramExchange(w http.ResponseWriter, r *http.Request) {
 	}
 	tokens, err := h.service.TelegramCodeLogin(r.Context(), in.Code, in.CodeVerifier, in.RedirectURI, in.Nonce, r.UserAgent())
 	if err != nil {
+		if errors.Is(err, ErrInvalidCredentials) {
+			httpx.WriteJSON(w, http.StatusUnauthorized, httpx.ErrorBody("invalid_provider_token", "Telegram rejected the authorization code. Check the BotFather client ID, secret, and registered redirect URI."))
+			return
+		}
 		authError(w, err)
 		return
 	}

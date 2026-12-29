@@ -1,18 +1,19 @@
 package chat
 
 import (
+	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
-	"encoding/binary"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/AgoraIO/Tools/DynamicKey/AgoraDynamicKey/go/src/rtctokenbuilder2"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/leo-chat/backend/internal/auth"
 	"github.com/leo-chat/backend/internal/httpx"
+	"github.com/leo-chat/backend/internal/media"
 	"github.com/leo-chat/backend/internal/realtime"
 	"io"
 	"net/http"
@@ -24,13 +25,14 @@ import (
 )
 
 type Handler struct {
-	db   *pgxpool.Pool
-	auth *auth.Service
-	hub  *realtime.Hub
+	db    *pgxpool.Pool
+	auth  *auth.Service
+	hub   *realtime.Hub
+	media *media.Store
 }
 
 func NewHandler(db *pgxpool.Pool, a *auth.Service, hub *realtime.Hub) *Handler {
-	return &Handler{db: db, auth: a, hub: hub}
+	return &Handler{db: db, auth: a, hub: hub, media: media.NewStoreFromEnv()}
 }
 func (h *Handler) RegisterRoutes(m *http.ServeMux) {
 	m.HandleFunc("GET /api/v1/conversations", h.list)
@@ -106,20 +108,146 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request) {
 		limit = 50
 	}
 	before := r.URL.Query().Get("before")
-	rows, e := h.db.Query(r.Context(), `SELECT c.id,c.kind,c.title,c.created_by,c.created_at,c.updated_at FROM conversations c JOIN conversation_members m ON m.conversation_id=c.id WHERE m.user_id=$1 AND ($2='' OR c.updated_at<$2::timestamptz) ORDER BY c.updated_at DESC LIMIT $3`, u, before, limit)
+	after := r.URL.Query().Get("after")
+	if before != "" && after != "" {
+		httpx.WriteJSON(w, 400, httpx.ErrorBody("invalid_cursor", "Only one conversation cursor may be provided."))
+		return
+	}
+	cursor := before
+	if after != "" {
+		cursor = after
+	}
+	var cursorAt any
+	var cursorID any
+	if cursor != "" {
+		decoded, decodeErr := base64.RawURLEncoding.DecodeString(cursor)
+		parts := strings.SplitN(string(decoded), "|", 2)
+		if decodeErr != nil || len(parts) != 2 || parts[1] == "" {
+			httpx.WriteJSON(w, 400, httpx.ErrorBody("invalid_cursor", "Conversation cursor is invalid."))
+			return
+		}
+		parsedAt, parseErr := time.Parse(time.RFC3339Nano, parts[0])
+		normalizedID := strings.ReplaceAll(parts[1], "-", "")
+		_, idErr := hex.DecodeString(normalizedID)
+		if parseErr != nil || len(parts[1]) != 36 || strings.Count(parts[1], "-") != 4 || len(normalizedID) != 32 || idErr != nil {
+			httpx.WriteJSON(w, 400, httpx.ErrorBody("invalid_cursor", "Conversation cursor is invalid."))
+			return
+		}
+		cursorAt = parsedAt
+		cursorID = parts[1]
+	}
+	order := "DESC"
+	if after != "" {
+		order = "ASC"
+	}
+	operator := "<"
+	if after != "" {
+		operator = ">"
+	}
+	query := `
+		SELECT c.id,c.kind,c.title,c.created_by,c.created_at,c.updated_at,
+		       (SELECT count(*)::int FROM conversation_members cm
+		        WHERE cm.conversation_id=c.id) AS member_count,
+		       COALESCE((SELECT count(*)::int FROM messages unread
+		        WHERE unread.conversation_id=c.id
+		          AND unread.sender_id<>$1
+		          AND unread.deleted_at IS NULL
+		          AND NOT EXISTS (SELECT 1 FROM message_user_hides h
+		                          WHERE h.message_id=unread.id AND h.user_id=$1)
+		          AND CASE WHEN m.last_read_message_id IS NULL
+		                   THEN unread.created_at>COALESCE(m.last_read_at,m.joined_at)
+		                   ELSE (unread.created_at,unread.id)>(read_cursor.created_at,read_cursor.id)
+		              END),0) AS unread_count,
+		       last_message.id,last_message.sender_id,last_message.kind,
+		       CASE WHEN last_message.deleted_at IS NULL THEN last_message.body ELSE NULL END,
+		       last_message.deleted_at,last_message.created_at,
+		       peer.id,peer.username,peer.first_name,peer.last_name,peer.avatar_url
+		FROM conversations c
+		JOIN conversation_members m ON m.conversation_id=c.id AND m.user_id=$1
+		LEFT JOIN messages read_cursor ON read_cursor.id=m.last_read_message_id
+		LEFT JOIN LATERAL (
+		  SELECT x.id,x.sender_id,x.kind,x.body,x.deleted_at,x.created_at
+		  FROM messages x
+		  WHERE x.conversation_id=c.id
+		    AND NOT EXISTS (SELECT 1 FROM message_user_hides h
+		                    WHERE h.message_id=x.id AND h.user_id=$1)
+		  ORDER BY x.created_at DESC,x.id DESC LIMIT 1
+		) last_message ON true
+		LEFT JOIN LATERAL (
+		  SELECT u.id,u.username,u.first_name,u.last_name,NULL::text AS avatar_url
+		  FROM conversation_members other_member
+		  JOIN users u ON u.id=other_member.user_id
+		  WHERE other_member.conversation_id=c.id AND other_member.user_id<>$1
+		  ORDER BY other_member.joined_at,u.id LIMIT 1
+		) peer ON c.kind='direct'
+		WHERE ($2::timestamptz IS NULL OR (c.updated_at,c.id)` + operator + `($2::timestamptz,$3::uuid))
+		ORDER BY c.updated_at ` + order + `,c.id ` + order + ` LIMIT $4`
+	rows, e := h.db.Query(r.Context(), query, u, cursorAt, cursorID, limit+1)
 	if e != nil {
 		errJSON(w, e)
 		return
 	}
 	defer rows.Close()
-	a := []Conversation{}
+	type conversationListItem struct {
+		Conversation
+		MemberCount int            `json:"member_count"`
+		UnreadCount int            `json:"unread_count"`
+		LastMessage map[string]any `json:"last_message"`
+		OtherUser   map[string]any `json:"other_user"`
+	}
+	a := []conversationListItem{}
 	for rows.Next() {
-		var c Conversation
-		if rows.Scan(&c.ID, &c.Kind, &c.Title, &c.CreatedBy, &c.CreatedAt, &c.UpdatedAt) == nil {
-			a = append(a, c)
+		var item conversationListItem
+		var messageID, senderID, messageKind, messageBody *string
+		var messageDeletedAt, messageCreatedAt *time.Time
+		var peerID, peerUsername, peerFirstName, peerLastName, peerAvatarURL *string
+		if rows.Scan(&item.ID, &item.Kind, &item.Title, &item.CreatedBy, &item.CreatedAt, &item.UpdatedAt,
+			&item.MemberCount, &item.UnreadCount,
+			&messageID, &senderID, &messageKind, &messageBody, &messageDeletedAt, &messageCreatedAt,
+			&peerID, &peerUsername, &peerFirstName, &peerLastName, &peerAvatarURL) == nil {
+			if messageID != nil {
+				item.LastMessage = map[string]any{
+					"id": *messageID, "sender_id": *senderID, "kind": *messageKind,
+					"body": messageBody, "deleted_at": messageDeletedAt,
+					"created_at": messageCreatedAt,
+				}
+			}
+			if peerID != nil {
+				item.OtherUser = map[string]any{
+					"id": *peerID, "username": *peerUsername,
+					"first_name": *peerFirstName, "last_name": *peerLastName,
+					"avatar_url": peerAvatarURL,
+					"is_online":  h.hub.IsOnline(*peerID),
+				}
+			}
+			a = append(a, item)
 		}
 	}
-	httpx.WriteJSON(w, 200, map[string]any{"items": a})
+	hasMore := len(a) > limit
+	if hasMore {
+		a = a[:limit]
+	}
+	var nextCursor any
+	if hasMore {
+		last := a[len(a)-1]
+		raw := last.UpdatedAt.UTC().Format(time.RFC3339Nano) + "|" + last.ID
+		nextCursor = base64.RawURLEncoding.EncodeToString([]byte(raw))
+	}
+	var syncCursor any
+	if after == "" && len(a) > 0 {
+		newest := a[0]
+		raw := newest.UpdatedAt.UTC().Format(time.RFC3339Nano) + "|" + newest.ID
+		syncCursor = base64.RawURLEncoding.EncodeToString([]byte(raw))
+	} else if after != "" {
+		if len(a) > 0 {
+			last := a[len(a)-1]
+			raw := last.UpdatedAt.UTC().Format(time.RFC3339Nano) + "|" + last.ID
+			syncCursor = base64.RawURLEncoding.EncodeToString([]byte(raw))
+		} else {
+			syncCursor = after
+		}
+	}
+	httpx.WriteJSON(w, 200, map[string]any{"items": a, "next_cursor": nextCursor, "sync_cursor": syncCursor})
 }
 func (h *Handler) create(w http.ResponseWriter, r *http.Request) {
 	u, ok := h.uid(w, r)
@@ -227,7 +355,7 @@ func (h *Handler) members(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteJSON(w, 404, httpx.ErrorBody("not_found", "Conversation was not found."))
 		return
 	}
-	rows, e := h.db.Query(r.Context(), `SELECT u.id,u.username,u.first_name,u.last_name,u.bio,m.role,m.joined_at FROM conversation_members m JOIN users u ON u.id=m.user_id WHERE m.conversation_id=$1 ORDER BY m.joined_at`, c)
+	rows, e := h.db.Query(r.Context(), `SELECT u.id,u.username,u.first_name,u.last_name,u.bio,m.role,m.joined_at,u.last_seen_at FROM conversation_members m JOIN users u ON u.id=m.user_id WHERE m.conversation_id=$1 ORDER BY m.joined_at`, c)
 	if e != nil {
 		errJSON(w, e)
 		return
@@ -237,8 +365,9 @@ func (h *Handler) members(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		var id, un, fn, ln, bio, role string
 		var joined time.Time
-		if rows.Scan(&id, &un, &fn, &ln, &bio, &role, &joined) == nil {
-			a = append(a, map[string]any{"id": id, "username": un, "first_name": fn, "last_name": ln, "bio": bio, "role": role, "joined_at": joined})
+		var lastSeen *time.Time
+		if rows.Scan(&id, &un, &fn, &ln, &bio, &role, &joined, &lastSeen) == nil {
+			a = append(a, map[string]any{"id": id, "username": un, "first_name": fn, "last_name": ln, "bio": bio, "role": role, "joined_at": joined, "is_online": h.hub.IsOnline(id), "last_seen_at": lastSeen})
 		}
 	}
 	httpx.WriteJSON(w, 200, map[string]any{"items": a})
@@ -328,7 +457,27 @@ func (h *Handler) messages(w http.ResponseWriter, r *http.Request) {
 	if _, e := fmt.Sscan(r.URL.Query().Get("limit"), &limit); e != nil || limit < 1 || limit > 100 {
 		limit = 50
 	}
-	rows, e := h.db.Query(r.Context(), `SELECT `+msgCols+` FROM messages x WHERE conversation_id=$1 AND NOT EXISTS(SELECT 1 FROM message_user_hides h WHERE h.message_id=x.id AND h.user_id=$2) AND ($3='' OR created_at<$3::timestamptz) ORDER BY created_at DESC LIMIT $4`, c, u, r.URL.Query().Get("before"), limit)
+	before := r.URL.Query().Get("before")
+	var cursorAt any
+	var cursorID any
+	if before != "" {
+		decoded, decodeErr := base64.RawURLEncoding.DecodeString(before)
+		parts := strings.SplitN(string(decoded), "|", 2)
+		if decodeErr != nil || len(parts) != 2 || parts[1] == "" {
+			httpx.WriteJSON(w, 400, httpx.ErrorBody("invalid_cursor", "Message cursor is invalid."))
+			return
+		}
+		parsedAt, parseErr := time.Parse(time.RFC3339Nano, parts[0])
+		normalizedID := strings.ReplaceAll(parts[1], "-", "")
+		_, idErr := hex.DecodeString(normalizedID)
+		if parseErr != nil || len(parts[1]) != 36 || strings.Count(parts[1], "-") != 4 || len(normalizedID) != 32 || idErr != nil {
+			httpx.WriteJSON(w, 400, httpx.ErrorBody("invalid_cursor", "Message cursor is invalid."))
+			return
+		}
+		cursorAt = parsedAt
+		cursorID = parts[1]
+	}
+	rows, e := h.db.Query(r.Context(), `SELECT `+msgCols+` FROM messages x WHERE conversation_id=$1 AND NOT EXISTS(SELECT 1 FROM message_user_hides h WHERE h.message_id=x.id AND h.user_id=$2) AND ($3::timestamptz IS NULL OR (x.created_at,x.id)<($3::timestamptz,$4::uuid)) ORDER BY x.created_at DESC,x.id DESC LIMIT $5`, c, u, cursorAt, cursorID, limit+1)
 	if e != nil {
 		errJSON(w, e)
 		return
@@ -341,7 +490,14 @@ func (h *Handler) messages(w http.ResponseWriter, r *http.Request) {
 			a = append(a, m)
 		}
 	}
-	httpx.WriteJSON(w, 200, map[string]any{"items": a})
+	var nextCursor any
+	if len(a) > limit {
+		a = a[:limit]
+		last := a[len(a)-1]
+		raw := last.CreatedAt.UTC().Format(time.RFC3339Nano) + "|" + last.ID
+		nextCursor = base64.RawURLEncoding.EncodeToString([]byte(raw))
+	}
+	httpx.WriteJSON(w, 200, map[string]any{"items": a, "next_cursor": nextCursor})
 }
 func (h *Handler) send(w http.ResponseWriter, r *http.Request) {
 	u, ok := h.uid(w, r)
@@ -473,16 +629,30 @@ func (h *Handler) read(w http.ResponseWriter, r *http.Request) {
 	}
 	cid := r.PathValue("conversation_id")
 	now := time.Now().UTC()
-	tag, e := h.db.Exec(r.Context(), `UPDATE conversation_members SET last_read_message_id=$1,last_read_at=$4 WHERE conversation_id=$2 AND user_id=$3 AND EXISTS(SELECT 1 FROM messages WHERE id=$1 AND conversation_id=$2)`, in.MessageID, cid, u, now)
+	var msgExists bool
+	if e := h.db.QueryRow(r.Context(), `SELECT EXISTS(SELECT 1 FROM messages WHERE id=$1 AND conversation_id=$2)`, in.MessageID, cid).Scan(&msgExists); e != nil {
+		errJSON(w, e)
+		return
+	}
+	if !msgExists || !h.allowed(r, cid, u) {
+		httpx.WriteJSON(w, 404, httpx.ErrorBody("not_found", "Conversation was not found."))
+		return
+	}
+	tag, e := h.db.Exec(r.Context(), `
+		UPDATE conversation_members cm
+		SET last_read_message_id=$1, last_read_at=$4
+		FROM messages target
+		LEFT JOIN messages cur ON cur.id=(SELECT last_read_message_id FROM conversation_members WHERE conversation_id=$2 AND user_id=$3)
+		WHERE cm.conversation_id=$2 AND cm.user_id=$3 AND target.id=$1 AND target.conversation_id=$2
+		  AND (cm.last_read_message_id IS NULL OR (target.created_at, target.id) >= (cur.created_at, cur.id))`,
+		in.MessageID, cid, u, now)
 	if e != nil {
 		errJSON(w, e)
 		return
 	}
-	if tag.RowsAffected() == 0 {
-		httpx.WriteJSON(w, 404, httpx.ErrorBody("not_found", "Conversation was not found."))
-		return
+	if tag.RowsAffected() > 0 {
+		h.hub.Broadcast(r.Context(), cid, map[string]any{"type": "message.read", "conversation_id": cid, "user_id": u, "through_message_id": in.MessageID, "read_at": now})
 	}
-	h.hub.Broadcast(r.Context(), cid, map[string]any{"type": "message.read", "conversation_id": cid, "user_id": u, "through_message_id": in.MessageID, "read_at": now})
 	w.WriteHeader(204)
 }
 
@@ -491,7 +661,7 @@ func (h *Handler) search(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	q := strings.TrimSpace(r.URL.Query().Get("q"))
+	q := strings.TrimPrefix(strings.TrimSpace(r.URL.Query().Get("q")), "@")
 	if len(q) < 2 || len(q) > 80 {
 		httpx.WriteJSON(w, 422, httpx.ErrorBody("validation_error", "Search text must be 2 to 80 characters."))
 		return
@@ -500,7 +670,15 @@ func (h *Handler) search(w http.ResponseWriter, r *http.Request) {
 	if n, e := fmt.Sscan(r.URL.Query().Get("limit"), &limit); e != nil || n == 0 || limit < 1 || limit > 50 {
 		limit = 20
 	}
-	rows, e := h.db.Query(r.Context(), `SELECT id,username,first_name,last_name,bio,created_at FROM users WHERE id<>$1 AND (username ILIKE '%'||$2||'%' OR first_name ILIKE '%'||$2||'%' OR last_name ILIKE '%'||$2||'%') ORDER BY username LIMIT $3`, u, q, limit)
+	rows, e := h.db.Query(r.Context(), `
+		SELECT id, username, COALESCE(first_name,''), COALESCE(last_name,''), COALESCE(bio,''), created_at
+		FROM users
+		WHERE id<>$1
+		  AND (username ILIKE '%'||$2||'%'
+		       OR COALESCE(first_name,'') ILIKE '%'||$2||'%'
+		       OR COALESCE(last_name,'') ILIKE '%'||$2||'%'
+		       OR (COALESCE(first_name,'')||' '||COALESCE(last_name,'')) ILIKE '%'||$2||'%')
+		ORDER BY username LIMIT $3`, u, q, limit)
 	if e != nil {
 		errJSON(w, e)
 		return
@@ -578,16 +756,7 @@ func (h *Handler) uploadAudio(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	key := hex.EncodeToString(idBytes)
-	dir := os.Getenv("MEDIA_DIR")
-	if dir == "" {
-		dir = "./data/media"
-	}
-	if e = os.MkdirAll(dir, 0700); e != nil {
-		errJSON(w, e)
-		return
-	}
-	path := filepath.Join(dir, key)
-	if e = os.WriteFile(path, data, 0600); e != nil {
+	if e = h.media.Put(r.Context(), key, content, data); e != nil {
 		errJSON(w, e)
 		return
 	}
@@ -605,7 +774,7 @@ func (h *Handler) uploadAudio(w http.ResponseWriter, r *http.Request) {
 	}
 	e = h.db.QueryRow(r.Context(), `INSERT INTO attachments(id,owner_id,storage_key,file_name,content_type,byte_size,duration_ms) VALUES(gen_random_uuid(),$1,$2,$3,$4,$5,$6) RETURNING id,file_name,content_type,byte_size,duration_ms,created_at`, u, key, name, content, len(data), duration).Scan(&out.ID, &out.FileName, &out.ContentType, &out.ByteSize, &out.Duration, &out.Created)
 	if e != nil {
-		_ = os.Remove(path)
+		_ = h.media.Delete(r.Context(), key)
 		errJSON(w, e)
 		return
 	}
@@ -622,13 +791,7 @@ func (h *Handler) downloadAudio(w http.ResponseWriter, r *http.Request) {
 		errJSON(w, e)
 		return
 	}
-	dir := os.Getenv("MEDIA_DIR")
-	if dir == "" {
-		dir = "./data/media"
-	}
-	w.Header().Set("Content-Type", content)
-	w.Header().Set("Content-Disposition", `inline; filename="`+strings.ReplaceAll(name, "\"", "")+`"`)
-	http.ServeFile(w, r, filepath.Join(dir, key))
+	h.media.Serve(w, r, key, content, name)
 }
 
 func (h *Handler) updateConversation(w http.ResponseWriter, r *http.Request) {
@@ -697,7 +860,7 @@ func (h *Handler) startCall(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteJSON(w, 404, httpx.ErrorBody("not_found", "Conversation was not found."))
 		return
 	}
-	c, e := scanCall(h.db.QueryRow(r.Context(), `INSERT INTO call_sessions(id,conversation_id,initiated_by,media_kind,status,provider,provider_channel) VALUES(gen_random_uuid(),$1,$2,$3,'ringing','agora',replace(gen_random_uuid()::text,'-','')) RETURNING `+callCols, in.ConversationID, u, in.MediaKind))
+	c, e := scanCall(h.db.QueryRow(r.Context(), `INSERT INTO call_sessions(id,conversation_id,initiated_by,media_kind,status,provider,provider_channel) VALUES(gen_random_uuid(),$1,$2,$3,'ringing','livekit',replace(gen_random_uuid()::text,'-','')) RETURNING `+callCols, in.ConversationID, u, in.MediaKind))
 	if e != nil {
 		errJSON(w, e)
 		return
@@ -784,10 +947,11 @@ func (h *Handler) callToken(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	appID := strings.TrimSpace(os.Getenv("AGORA_APP_ID"))
-	certificate := strings.TrimSpace(os.Getenv("AGORA_APP_CERTIFICATE"))
-	if appID == "" || certificate == "" {
-		httpx.WriteJSON(w, 503, httpx.ErrorBody("provider_not_configured", "Agora token service is not configured."))
+	livekitURL := strings.TrimSpace(os.Getenv("LIVEKIT_URL"))
+	apiKey := strings.TrimSpace(os.Getenv("LIVEKIT_API_KEY"))
+	apiSecret := strings.TrimSpace(os.Getenv("LIVEKIT_API_SECRET"))
+	if livekitURL == "" || apiKey == "" || apiSecret == "" {
+		httpx.WriteJSON(w, 503, httpx.ErrorBody("provider_not_configured", "LiveKit call service is not configured."))
 		return
 	}
 	id := r.PathValue("call_id")
@@ -801,16 +965,41 @@ func (h *Handler) callToken(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteJSON(w, 409, httpx.ErrorBody("call_not_active", "This call is no longer active."))
 		return
 	}
-	sum := sha256.Sum256([]byte(u))
-	uid := binary.BigEndian.Uint32(sum[:4])
-	if uid == 0 {
-		uid = 1
-	}
-	ttl := uint32(900)
-	token, e := rtctokenbuilder2.BuildTokenWithUid(appID, certificate, channel, uid, rtctokenbuilder2.RolePublisher, ttl, ttl)
+	ttl := 15 * time.Minute
+	token, e := buildLiveKitToken(apiKey, apiSecret, channel, u, ttl)
 	if e != nil {
 		httpx.WriteJSON(w, 500, httpx.ErrorBody("token_error", "Could not create call token."))
 		return
 	}
-	httpx.WriteJSON(w, 200, map[string]any{"provider": "agora", "app_id": appID, "channel": channel, "uid": uid, "token": token, "expires_at": time.Now().UTC().Add(time.Duration(ttl) * time.Second)})
+	httpx.WriteJSON(w, 200, map[string]any{"provider": "livekit", "url": livekitURL, "room": channel, "token": token, "expires_at": time.Now().UTC().Add(ttl)})
+}
+
+func buildLiveKitToken(apiKey, apiSecret, room, identity string, ttl time.Duration) (string, error) {
+	now := time.Now().UTC()
+	headerJSON, err := json.Marshal(map[string]string{"alg": "HS256", "typ": "JWT"})
+	if err != nil {
+		return "", err
+	}
+	claimsJSON, err := json.Marshal(map[string]any{
+		"iss":  apiKey,
+		"sub":  identity,
+		"name": identity,
+		"nbf":  now.Unix(),
+		"exp":  now.Add(ttl).Unix(),
+		"video": map[string]any{
+			"roomJoin":       true,
+			"room":           room,
+			"canPublish":     true,
+			"canSubscribe":   true,
+			"canPublishData": true,
+		},
+	})
+	if err != nil {
+		return "", err
+	}
+	signingInput := base64.RawURLEncoding.EncodeToString(headerJSON) + "." + base64.RawURLEncoding.EncodeToString(claimsJSON)
+	mac := hmac.New(sha256.New, []byte(apiSecret))
+	_, _ = mac.Write([]byte(signingInput))
+	sig := base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+	return signingInput + "." + sig, nil
 }

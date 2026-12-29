@@ -224,7 +224,8 @@ func verifyOIDC(ctx context.Context, provider, token, nonce string) (identityCla
 	case string:
 		verified = strings.EqualFold(v, "true")
 	}
-	return identityClaims{Subject: c.Subject, Email: strings.ToLower(strings.TrimSpace(c.Email)), EmailVerified: verified, FirstName: c.GivenName, LastName: c.FamilyName, Username: c.PreferredUsername, Nonce: c.Nonce}, nil
+	firstName := firstNonEmpty(c.GivenName, c.Name)
+	return identityClaims{Subject: c.Subject, Email: strings.ToLower(strings.TrimSpace(c.Email)), EmailVerified: verified, FirstName: firstName, LastName: c.FamilyName, Username: c.PreferredUsername, Nonce: c.Nonce}, nil
 }
 func verifyJWTSignature(parts []string, alg string, key *struct {
 	Kid string `json:"kid"`
