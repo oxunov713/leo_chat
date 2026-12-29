@@ -12,7 +12,8 @@ import 'auth_event.dart';
 import 'auth_state.dart';
 
 class AuthBloc extends Bloc<AuthEvent, AuthState> {
-  AuthBloc({required this._authRepository}) : super(const AuthState()) {
+  AuthBloc({required this._authRepository, this.beforeSignOut})
+    : super(const AuthState()) {
     on<AuthCheckRequested>(_onCheckRequested);
     on<AuthSignInSubmitted>(_onSignInSubmitted);
     on<AuthRegisterSubmitted>(_onRegisterSubmitted);
@@ -31,6 +32,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
   }
 
   final AuthRepository _authRepository;
+  final Future<void> Function()? beforeSignOut;
   StreamSubscription<AuthUser>? _externalUserSub;
   StreamSubscription<String>? _externalErrorSub;
 
@@ -200,6 +202,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
     AuthSignOutRequested event,
     Emitter<AuthState> emit,
   ) async {
+    await beforeSignOut?.call();
     await _authRepository.signOut();
     emit(const AuthState(status: AuthStatus.unauthenticated));
   }

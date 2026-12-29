@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import '../../../../core/error/app_failure.dart';
 import '../../../../core/l10n/app_strings.dart';
 import '../../domain/entities/user_profile.dart';
@@ -12,6 +14,12 @@ class MockProfileRepository implements ProfileRepository {
     username: 'amir_k',
     bio: 'Toshkent • Flutter & Go dasturchi',
   );
+
+  @override
+  Future<String?> uploadAvatar({
+    required Uint8List bytes,
+    required String fileName,
+  }) async => null;
 
   @override
   Future<UserProfile> getProfile() async {

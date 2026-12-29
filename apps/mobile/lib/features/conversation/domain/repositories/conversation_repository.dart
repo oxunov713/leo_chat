@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import '../entities/group_member.dart';
 import '../entities/message.dart';
 import '../entities/message_page.dart';
@@ -15,8 +17,12 @@ abstract interface class ConversationRepository {
   Future<Message> sendVoiceMessage({
     required String chatId,
     required int durationSeconds,
+    required Uint8List audioBytes,
+    required String fileName,
     Message? replyTo,
   });
+
+  Future<Uint8List> getVoiceAudio(String attachmentId);
 
   Future<Message> editMessage({
     required String chatId,

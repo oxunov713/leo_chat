@@ -32,6 +32,8 @@ class LeoChatApp extends StatelessWidget {
           create: (_) {
             final authBloc = AuthBloc(
               authRepository: authRepository ?? ServiceLocator.authRepository,
+              beforeSignOut:
+                  ServiceLocator.pushTokenService.unregisterCurrentDevice,
             )..add(const AuthCheckRequested());
             ServiceLocator.apiClient.onSessionExpired = () {
               authBloc.add(const AuthSignOutRequested());
@@ -54,6 +56,7 @@ class LeoChatApp extends StatelessWidget {
           create: (_) => CallBloc(
             callRepository: ServiceLocator.callRepository,
             realtimeService: ServiceLocator.realtimeService,
+            callAlertService: ServiceLocator.callAlertService,
           ),
         ),
       ],
@@ -96,13 +99,18 @@ class _RootGate extends StatelessWidget {
       },
       child: Stack(
         children: [
-          BlocBuilder<AuthBloc, AuthState>(
+          BlocConsumer<AuthBloc, AuthState>(
+            listenWhen: (previous, current) =>
+                previous.status != AuthStatus.authenticated &&
+                current.status == AuthStatus.authenticated,
+            listener: (_, _) {
+              ServiceLocator.callAlertService.requestNotificationPermission();
+              ServiceLocator.pushTokenService.registerCurrentDevice();
+            },
             builder: (context, state) {
               if (state.status == AuthStatus.initial ||
                   state.status == AuthStatus.loading) {
-                return const CupertinoPageScaffold(
-                  child: IosLoadingState(),
-                );
+                return const CupertinoPageScaffold(child: IosLoadingState());
               }
               if (state.status == AuthStatus.authenticated) {
                 return const MainTabScaffold();

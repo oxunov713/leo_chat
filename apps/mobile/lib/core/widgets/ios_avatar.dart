@@ -1,5 +1,6 @@
 import 'package:cupertino_ui/cupertino_ui.dart';
 
+import '../config/app_config.dart';
 import '../theme/app_colors.dart';
 
 /// iOS-style circular avatar with initials fallback and optional online badge.
@@ -26,10 +27,20 @@ class IosAvatar extends StatelessWidget {
     return '${parts.first[0]}${parts.last[0]}'.toUpperCase();
   }
 
+  String? get _resolvedImageUrl {
+    final value = imageUrl?.trim();
+    if (value == null || value.isEmpty) return null;
+    if (value.startsWith('/')) return '${AppConfig.normalizedApiBaseUrl}$value';
+    return value;
+  }
+
   @override
   Widget build(BuildContext context) {
     final primary = CupertinoDynamicColor.resolve(AppColors.primary, context);
-    final secondary = CupertinoDynamicColor.resolve(AppColors.secondary, context);
+    final secondary = CupertinoDynamicColor.resolve(
+      AppColors.secondary,
+      context,
+    );
     final success = CupertinoDynamicColor.resolve(AppColors.success, context);
     final surface = CupertinoDynamicColor.resolve(AppColors.surface, context);
 
@@ -54,9 +65,9 @@ class IosAvatar extends StatelessWidget {
             ),
             clipBehavior: Clip.antiAlias,
             alignment: Alignment.center,
-            child: !isGroup && imageUrl != null && imageUrl!.trim().isNotEmpty
+            child: !isGroup && _resolvedImageUrl != null
                 ? Image.network(
-                    imageUrl!,
+                    _resolvedImageUrl!,
                     width: size,
                     height: size,
                     fit: BoxFit.cover,
@@ -70,19 +81,19 @@ class IosAvatar extends StatelessWidget {
                     ),
                   )
                 : isGroup
-                    ? Icon(
-                        CupertinoIcons.group_solid,
-                        color: CupertinoColors.white,
-                        size: size * 0.48,
-                      )
-                    : Text(
-                        _initials,
-                        style: TextStyle(
-                          color: CupertinoColors.white,
-                          fontWeight: FontWeight.w600,
-                          fontSize: size * 0.36,
-                        ),
-                      ),
+                ? Icon(
+                    CupertinoIcons.group_solid,
+                    color: CupertinoColors.white,
+                    size: size * 0.48,
+                  )
+                : Text(
+                    _initials,
+                    style: TextStyle(
+                      color: CupertinoColors.white,
+                      fontWeight: FontWeight.w600,
+                      fontSize: size * 0.36,
+                    ),
+                  ),
           ),
           if (isOnline && !isGroup)
             Positioned(

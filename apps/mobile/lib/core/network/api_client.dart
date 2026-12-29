@@ -49,6 +49,34 @@ class ApiClient {
     authenticated: authenticated,
   );
 
+  Future<Uint8List> getBytes(String path) async {
+    final headers = <String, String>{'Accept': '*/*'};
+    final token = await _tokenStorage.getAccessToken();
+    if (token != null && token.isNotEmpty) {
+      headers['Authorization'] = 'Bearer $token';
+    }
+    try {
+      final response = await _http
+          .get(_uri(path), headers: headers)
+          .timeout(const Duration(seconds: 30));
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        return response.bodyBytes;
+      }
+      throw _parseError(response);
+    } on TimeoutException {
+      throw const NetworkFailure(
+        'Server javob bermadi (vaqt tugadi). Internetni tekshiring.',
+      );
+    } on AppFailure {
+      rethrow;
+    } catch (error) {
+      debugPrint('[ApiClient] GET bytes $path failed: $error');
+      throw const NetworkFailure(
+        'Audio faylni yuklab bo‘lmadi. Internetni tekshiring.',
+      );
+    }
+  }
+
   Future<dynamic> post(
     String path, {
     Object? body,
@@ -73,14 +101,57 @@ class ApiClient {
 
   Future<dynamic> delete(
     String path, {
+    Object? body,
     Map<String, String>? queryParameters,
     bool authenticated = true,
   }) => _send(
     'DELETE',
     path,
+    body: body,
     queryParameters: queryParameters,
     authenticated: authenticated,
   );
+
+  Future<dynamic> postMultipartBytes(
+    String path, {
+    required String fieldName,
+    required String fileName,
+    required Uint8List bytes,
+    Map<String, String> fields = const {},
+  }) async {
+    final request = http.MultipartRequest('POST', _uri(path));
+    request.headers['Accept'] = 'application/json';
+    final token = await _tokenStorage.getAccessToken();
+    if (token != null && token.isNotEmpty) {
+      request.headers['Authorization'] = 'Bearer $token';
+    }
+    request.fields.addAll(fields);
+    request.files.add(
+      http.MultipartFile.fromBytes(fieldName, bytes, filename: fileName),
+    );
+    try {
+      final streamed = await _http
+          .send(request)
+          .timeout(const Duration(seconds: 30));
+      final response = await http.Response.fromStream(streamed);
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        if (response.body.isEmpty) return null;
+        return jsonDecode(response.body);
+      }
+      throw _parseError(response);
+    } on TimeoutException {
+      throw const NetworkFailure(
+        'Server javob bermadi (vaqt tugadi). Internetni tekshiring.',
+      );
+    } on AppFailure {
+      rethrow;
+    } catch (error) {
+      debugPrint('[ApiClient] multipart POST $path failed: $error');
+      throw const NetworkFailure(
+        'Tarmoqqa ulanib bo‘lmadi. Internet aloqasini tekshiring.',
+      );
+    }
+  }
 
   Future<dynamic> _send(
     String method,
@@ -124,7 +195,7 @@ class ApiClient {
               .timeout(const Duration(seconds: 15)),
         'DELETE' =>
           await _http
-              .delete(uri, headers: headers)
+              .delete(uri, headers: headers, body: encodedBody)
               .timeout(const Duration(seconds: 15)),
         _ => throw UnexpectedFailure('Unsupported HTTP method: $method'),
       };

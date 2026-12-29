@@ -20,7 +20,7 @@ lib/
     auth/                      # Welcome, Sign In, Register, social provider buttons
     profile/                   # Profile view & edit (avatar, first/last name, username, bio)
     chat_list/                 # Direct & group chats, unread badges, search
-    conversation/              # Text & voice messages, reply, forward, edit, pin, delete, group members
+    conversation/              # Text & recorded voice messages, reply, forward, edit, pin, delete, group members
     call/                      # Incoming & active audio/video call screens and controls
 ```
 
@@ -55,6 +55,8 @@ flutter run --dart-define=USE_MOCK_DATA=false --dart-define=API_BASE_URL=http://
 `GOOGLE_CLIENT_ID` must be the public **Web application** OAuth client ID and must also be set as backend `GOOGLE_CLIENT_ID`; Android uses it as `serverClientId`. Separately create an Android OAuth client for package `uz.leochat.leo_chat` and register the SHA-1 of the certificate that signs the installed APK (the current release build uses the local debug signing key). Error 28444 means this Android registration or the web client ID does not match. For iOS, provide `GOOGLE_IOS_CLIENT_ID` and register the iOS URL scheme from that client in `ios/Runner/Info.plist`.
 
 Set backend `TELEGRAM_CLIENT_ID` and `TELEGRAM_CLIENT_SECRET` from Telegram Login in `@BotFather`; Flutter accepts either `TELEGRAM_BOT_ID` or `TELEGRAM_CLIENT_ID` as the public client ID. Register `leochat://telegram-auth` as the native redirect URI. For web login, add the deployed Cloudflare Pages domain as an allowed website origin in BotFather and configure the corresponding web redirect URI there. The web build serves `same-origin-allow-popups` so Telegram can return its popup callback. Add the same deployed web origin to the Google OAuth client's authorized JavaScript origins and backend `CORS_ALLOWED_ORIGINS`; missing backend CORS permission appears as a browser network error after Google account selection. See `backend/DEPLOY.md` for backend deployment setup.
+
+Avatar selection/upload and voice recording/upload/playback use the authenticated API. FCM requires a Firebase project with Android and iOS apps registered. Supply `FIREBASE_API_KEY`, `FIREBASE_APP_ID`, `FIREBASE_MESSAGING_SENDER_ID`, and `FIREBASE_PROJECT_ID` (plus optional `FIREBASE_STORAGE_BUCKET`) using `--dart-define`; set the backend `FCM_SERVICE_ACCOUNT_FILE` to the private service-account JSON path. Without Firebase project options, push registration remains disabled.
 
 ## Cloudflare Pages web deployment
 

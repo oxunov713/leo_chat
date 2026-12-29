@@ -1,4 +1,5 @@
-import '../../../../core/error/app_failure.dart';
+import 'dart:typed_data';
+
 import '../../../../core/l10n/app_strings.dart';
 import '../../../../core/network/api_client.dart';
 import '../../../../core/storage/token_storage.dart';
@@ -102,12 +103,37 @@ class ApiConversationRepository implements ConversationRepository {
   Future<Message> sendVoiceMessage({
     required String chatId,
     required int durationSeconds,
+    required Uint8List audioBytes,
+    required String fileName,
     Message? replyTo,
   }) async {
-    throw const NotConfiguredFailure(
-      'Ovozli xabar yozish va yuklash funksiyasi ilovada hali ulanmagan.',
+    final myUserId = await _tokenStorage.getUserId();
+    final attachment = await _api.postMultipartBytes(
+      '/media/audio',
+      fieldName: 'file',
+      fileName: fileName,
+      bytes: audioBytes,
+      fields: {'duration_ms': '${durationSeconds * 1000}'},
+    ) as Map<String, dynamic>;
+    final raw = await _api.post(
+      '/conversations/$chatId/messages',
+      body: {
+        'kind': 'voice',
+        'attachment_id': attachment['id'],
+        if (replyTo != null) 'reply_to_message_id': replyTo.id,
+      },
+    ) as Map<String, dynamic>;
+    return _mapMessage(
+      raw,
+      myUserId: myUserId,
+      memberNames: const {},
+      explicitReply: replyTo,
     );
   }
+
+  @override
+  Future<Uint8List> getVoiceAudio(String attachmentId) =>
+      _api.getBytes('/media/$attachmentId');
 
   @override
   Future<Message> editMessage({
@@ -257,6 +283,9 @@ class ApiConversationRepository implements ConversationRepository {
       forwardedFromName: raw['forwarded_from_message_id'] != null
           ? 'Xabar'
           : null,
+      attachmentId: raw['attachment_id'] as String?,
+      voiceDurationSeconds:
+          ((raw['duration_ms'] as num?)?.toInt() ?? 0) ~/ 1000,
     );
   }
 }

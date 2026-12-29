@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import '../../../../core/l10n/app_strings.dart';
 import '../../domain/entities/group_member.dart';
 import '../../domain/entities/message.dart';
@@ -128,6 +130,8 @@ class MockConversationRepository implements ConversationRepository {
   Future<Message> sendVoiceMessage({
     required String chatId,
     required int durationSeconds,
+    required Uint8List audioBytes,
+    required String fileName,
     Message? replyTo,
   }) async {
     await Future<void>.delayed(const Duration(milliseconds: 200));
@@ -151,6 +155,9 @@ class MockConversationRepository implements ConversationRepository {
     _messagesByChat.putIfAbsent(chatId, () => []).add(message);
     return message;
   }
+
+  @override
+  Future<Uint8List> getVoiceAudio(String attachmentId) async => Uint8List(0);
 
   @override
   Future<Message> editMessage({

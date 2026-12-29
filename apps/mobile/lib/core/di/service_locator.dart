@@ -3,6 +3,7 @@ import '../../features/auth/data/repositories/mock_auth_repository.dart';
 import '../../features/auth/domain/repositories/auth_repository.dart';
 import '../../features/call/data/repositories/api_call_repository.dart';
 import '../../features/call/data/repositories/mock_call_repository.dart';
+import '../../features/call/data/services/call_alert_service.dart';
 import '../../features/call/domain/repositories/call_repository.dart';
 import '../../features/chat_list/data/repositories/api_chat_list_repository.dart';
 import '../../features/chat_list/data/repositories/mock_chat_list_repository.dart';
@@ -16,6 +17,7 @@ import '../../features/profile/domain/repositories/profile_repository.dart';
 import '../config/app_config.dart';
 import '../network/api_client.dart';
 import '../network/realtime_service.dart';
+import '../services/push_token_service.dart';
 import '../storage/token_storage.dart';
 
 /// Central dependency locator switching cleanly between local mock repositories
@@ -25,6 +27,9 @@ class ServiceLocator {
 
   static final TokenStorage tokenStorage = TokenStorage();
   static final ApiClient apiClient = ApiClient(tokenStorage: tokenStorage);
+  static final PushTokenService pushTokenService = PushTokenService(
+    apiClient: apiClient,
+  );
   static final RealtimeService realtimeService = RealtimeService(
     tokenStorage: tokenStorage,
     apiClient: apiClient,
@@ -57,4 +62,6 @@ class ServiceLocator {
   static final CallRepository callRepository = AppConfig.useMockData
       ? MockCallRepository()
       : ApiCallRepository(apiClient: apiClient);
+
+  static final CallAlertService callAlertService = CallAlertService();
 }

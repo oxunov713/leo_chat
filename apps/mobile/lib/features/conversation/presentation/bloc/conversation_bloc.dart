@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../../core/error/app_failure.dart';
@@ -49,6 +50,9 @@ class ConversationBloc extends Bloc<ConversationEvent, ConversationState> {
   StreamSubscription<Map<String, dynamic>>? _realtimeSub;
   Timer? _recordTimer;
   Timer? _playbackTimer;
+  AudioPlayer? _audioPlayer;
+  StreamSubscription<Duration>? _positionSubscription;
+  StreamSubscription<void>? _completeSubscription;
 
   Future<void> _onLoadRequested(
     ConversationLoadRequested event,
@@ -104,9 +108,7 @@ class ConversationBloc extends Bloc<ConversationEvent, ConversationState> {
     try {
       final page = await _repository.getMessages(state.chatId, before: cursor);
       final knownIds = state.messages.map((m) => m.id).toSet();
-      final older = page.items
-          .where((m) => !knownIds.contains(m.id))
-          .toList();
+      final older = page.items.where((m) => !knownIds.contains(m.id)).toList();
       emit(
         state.copyWith(
           messages: [...older, ...state.messages],
@@ -311,31 +313,85 @@ class ConversationBloc extends Bloc<ConversationEvent, ConversationState> {
         isSending: true,
       ),
     );
-    final sent = await _repository.sendVoiceMessage(
-      chatId: state.chatId,
-      durationSeconds: duration,
-      replyTo: state.replyTo,
-    );
-    emit(
-      state.copyWith(
-        messages: _upsertMessage(state.messages, sent),
-        isSending: false,
-        clearReplyTo: true,
-      ),
-    );
+    try {
+      final sent = await _repository.sendVoiceMessage(
+        chatId: state.chatId,
+        durationSeconds: duration,
+        audioBytes: event.audioBytes,
+        fileName: event.fileName,
+        replyTo: state.replyTo,
+      );
+      emit(
+        state.copyWith(
+          messages: _upsertMessage(state.messages, sent),
+          isSending: false,
+          clearReplyTo: true,
+        ),
+      );
+    } on AppFailure catch (error) {
+      emit(state.copyWith(isSending: false, errorMessage: error.message));
+    } catch (_) {
+      emit(
+        state.copyWith(isSending: false, errorMessage: AppStrings.unknownError),
+      );
+    }
   }
 
-  void _onVoicePlayToggled(
+  Future<void> _onVoicePlayToggled(
     VoicePlayToggled event,
     Emitter<ConversationState> emit,
-  ) {
+  ) async {
     if (state.playingMessageId == event.messageId) {
+      await _audioPlayer?.stop();
       _playbackTimer?.cancel();
       emit(state.copyWith(clearPlaying: true, playbackProgress: 0.0));
       return;
     }
 
     final message = state.messages.firstWhere((m) => m.id == event.messageId);
+    if (message.attachmentId != null) {
+      try {
+        final bytes = await _repository.getVoiceAudio(message.attachmentId!);
+        if (bytes.isNotEmpty) {
+          final player = _audioPlayer ??= AudioPlayer();
+          await player.stop();
+          await _positionSubscription?.cancel();
+          await _completeSubscription?.cancel();
+          var duration = Duration(seconds: message.voiceDurationSeconds ?? 0);
+          _positionSubscription = player.onPositionChanged.listen((position) {
+            if (duration.inMilliseconds > 0) {
+              add(
+                VoicePlaybackTicked(
+                  (position.inMilliseconds / duration.inMilliseconds).clamp(
+                    0.0,
+                    1.0,
+                  ),
+                ),
+              );
+            }
+          });
+          _completeSubscription = player.onPlayerComplete.listen((_) {
+            add(const VoicePlaybackTicked(1));
+          });
+          emit(
+            state.copyWith(
+              playingMessageId: event.messageId,
+              playbackProgress: 0,
+            ),
+          );
+          await player.play(BytesSource(bytes));
+          final measured = await player.getDuration();
+          if (measured != null && measured > Duration.zero) duration = measured;
+          return;
+        }
+      } on AppFailure catch (error) {
+        emit(state.copyWith(errorMessage: error.message));
+        return;
+      } catch (_) {
+        emit(state.copyWith(errorMessage: AppStrings.unknownError));
+        return;
+      }
+    }
     final totalSeconds = message.voiceDurationSeconds ?? 5;
     _playbackTimer?.cancel();
     emit(
@@ -588,13 +644,16 @@ class ConversationBloc extends Bloc<ConversationEvent, ConversationState> {
   }
 
   @override
-  Future<void> close() {
+  Future<void> close() async {
     if (state.chatId.isNotEmpty) {
       _realtime?.unsubscribeConversation(state.chatId, owner: this);
     }
     _realtimeSub?.cancel();
     _recordTimer?.cancel();
     _playbackTimer?.cancel();
+    await _positionSubscription?.cancel();
+    await _completeSubscription?.cancel();
+    await _audioPlayer?.dispose();
     return super.close();
   }
 }

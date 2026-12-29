@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:equatable/equatable.dart';
 
 import '../../domain/entities/message.dart';
@@ -111,7 +113,13 @@ final class VoiceRecordCancelled extends ConversationEvent {
 }
 
 final class VoiceRecordSent extends ConversationEvent {
-  const VoiceRecordSent();
+  const VoiceRecordSent({required this.audioBytes, required this.fileName});
+
+  final Uint8List audioBytes;
+  final String fileName;
+
+  @override
+  List<Object?> get props => [audioBytes, fileName];
 }
 
 final class VoicePlayToggled extends ConversationEvent {

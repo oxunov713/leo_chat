@@ -1,7 +1,11 @@
+import 'dart:async';
+import 'dart:typed_data';
+
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:permission_handler/permission_handler.dart';
+import 'package:record/record.dart';
 
-import '../../../../core/config/app_config.dart';
 import '../../../../core/di/service_locator.dart';
 import '../../../../core/l10n/app_strings.dart';
 import '../../../../core/theme/app_colors.dart';
@@ -55,6 +59,10 @@ class _ConversationView extends StatefulWidget {
 }
 
 class _ConversationViewState extends State<_ConversationView> {
+  final _voiceRecorder = AudioRecorder();
+  final _voiceBytes = BytesBuilder(copy: false);
+  StreamSubscription<Uint8List>? _voiceStreamSubscription;
+  bool _isVoiceRecorderActive = false;
   final _textController = TextEditingController();
   final _messagesScrollController = ScrollController();
   bool _hasText = false;
@@ -93,11 +101,103 @@ class _ConversationViewState extends State<_ConversationView> {
 
   @override
   void dispose() {
+    _voiceStreamSubscription?.cancel();
+    if (_isVoiceRecorderActive) _voiceRecorder.cancel();
+    _voiceRecorder.dispose();
     _textController.dispose();
     _messagesScrollController
       ..removeListener(_onMessagesScroll)
       ..dispose();
     super.dispose();
+  }
+
+  Future<void> _startVoiceRecording() async {
+    try {
+      final permission = await Permission.microphone.request();
+      if (!permission.isGranted) {
+        _showNotSupportedDialog(
+          AppStrings.errorTitle,
+          'Mikrofonga ruxsat berilmadi.',
+        );
+        return;
+      }
+      _voiceBytes.clear();
+      final stream = await _voiceRecorder.startStream(
+        const RecordConfig(
+          encoder: AudioEncoder.pcm16bits,
+          sampleRate: 16000,
+          numChannels: 1,
+        ),
+      );
+      _isVoiceRecorderActive = true;
+      _voiceStreamSubscription = stream.listen(_voiceBytes.add);
+      if (mounted) {
+        context.read<ConversationBloc>().add(const VoiceRecordStarted());
+      }
+    } catch (_) {
+      if (mounted) {
+        _showNotSupportedDialog(
+          AppStrings.errorTitle,
+          'Ovoz yozishni boshlab bo‘lmadi.',
+        );
+      }
+    }
+  }
+
+  Future<void> _cancelVoiceRecording() async {
+    if (_isVoiceRecorderActive) await _voiceRecorder.cancel();
+    _isVoiceRecorderActive = false;
+    await _voiceStreamSubscription?.cancel();
+    _voiceStreamSubscription = null;
+    _voiceBytes.clear();
+    if (mounted) {
+      context.read<ConversationBloc>().add(const VoiceRecordCancelled());
+    }
+  }
+
+  Future<void> _sendVoiceRecording() async {
+    if (!_isVoiceRecorderActive) return;
+    await _voiceRecorder.stop();
+    _isVoiceRecorderActive = false;
+    await _voiceStreamSubscription?.cancel();
+    _voiceStreamSubscription = null;
+    final pcm = _voiceBytes.takeBytes();
+    final bytes = _wavBytes(pcm, sampleRate: 16000, channels: 1);
+    if (!mounted || bytes.length <= 44) return;
+    context.read<ConversationBloc>().add(
+      VoiceRecordSent(audioBytes: bytes, fileName: 'voice.wav'),
+    );
+  }
+
+  Uint8List _wavBytes(
+    Uint8List pcm, {
+    required int sampleRate,
+    required int channels,
+  }) {
+    final out = BytesBuilder(copy: false);
+    final header = ByteData(44);
+    void tag(int offset, String value) {
+      for (var i = 0; i < value.length; i++) {
+        header.setUint8(offset + i, value.codeUnitAt(i));
+      }
+    }
+
+    tag(0, 'RIFF');
+    header.setUint32(4, 36 + pcm.length, Endian.little);
+    tag(8, 'WAVE');
+    tag(12, 'fmt ');
+    header.setUint32(16, 16, Endian.little);
+    header.setUint16(20, 1, Endian.little);
+    header.setUint16(22, channels, Endian.little);
+    header.setUint32(24, sampleRate, Endian.little);
+    header.setUint32(28, sampleRate * channels * 2, Endian.little);
+    header.setUint16(32, channels * 2, Endian.little);
+    header.setUint16(34, 16, Endian.little);
+    tag(36, 'data');
+    header.setUint32(40, pcm.length, Endian.little);
+    out.add(header.buffer.asUint8List());
+    out.add(pcm);
+    return out.takeBytes();
   }
 
   void _onMessagesScroll() {
@@ -106,9 +206,9 @@ class _ConversationViewState extends State<_ConversationView> {
     if (position.maxScrollExtent > 0 &&
         position.pixels <= 100 &&
         context.read<ConversationBloc>().state.hasOlderMessages) {
-      context
-          .read<ConversationBloc>()
-          .add(const ConversationLoadOlderRequested());
+      context.read<ConversationBloc>().add(
+        const ConversationLoadOlderRequested(),
+      );
     }
   }
 
@@ -158,10 +258,12 @@ class _ConversationViewState extends State<_ConversationView> {
                   fullscreenDialog: true,
                   builder: (_) => ForwardMessageScreen(
                     onSelectChatId: (targetChatId) {
-                      bloc.add(ConversationForwarded(
-                        message: message,
-                        targetChatId: targetChatId,
-                      ));
+                      bloc.add(
+                        ConversationForwarded(
+                          message: message,
+                          targetChatId: targetChatId,
+                        ),
+                      );
                     },
                   ),
                 ),
@@ -184,9 +286,7 @@ class _ConversationViewState extends State<_ConversationView> {
               Navigator.of(sheetContext).pop();
               bloc.add(ConversationPinToggled(message.id));
             },
-            child: Text(
-              message.isPinned ? AppStrings.unpin : AppStrings.pin,
-            ),
+            child: Text(message.isPinned ? AppStrings.unpin : AppStrings.pin),
           ),
           CupertinoActionSheetAction(
             isDestructiveAction: true,
@@ -217,10 +317,14 @@ class _ConversationViewState extends State<_ConversationView> {
 
   @override
   Widget build(BuildContext context) {
-    final background =
-        CupertinoDynamicColor.resolve(AppColors.background, context);
-    final secondaryLabel =
-        CupertinoDynamicColor.resolve(AppColors.secondaryLabel, context);
+    final background = CupertinoDynamicColor.resolve(
+      AppColors.background,
+      context,
+    );
+    final secondaryLabel = CupertinoDynamicColor.resolve(
+      AppColors.secondaryLabel,
+      context,
+    );
     final label = CupertinoDynamicColor.resolve(AppColors.label, context);
 
     return CupertinoPageScaffold(
@@ -298,12 +402,12 @@ class _ConversationViewState extends State<_ConversationView> {
               minimumSize: const Size(32, 32),
               onPressed: () {
                 context.read<CallBloc>().add(
-                      OutgoingCallStarted(
-                        peerName: widget.chat.title,
-                        type: CallType.audio,
-                        conversationId: widget.chat.id,
-                      ),
-                    );
+                  OutgoingCallStarted(
+                    peerName: widget.chat.title,
+                    type: CallType.audio,
+                    conversationId: widget.chat.id,
+                  ),
+                );
               },
               child: const Icon(CupertinoIcons.phone, size: 21),
             ),
@@ -313,12 +417,12 @@ class _ConversationViewState extends State<_ConversationView> {
               minimumSize: const Size(32, 32),
               onPressed: () {
                 context.read<CallBloc>().add(
-                      OutgoingCallStarted(
-                        peerName: widget.chat.title,
-                        type: CallType.video,
-                        conversationId: widget.chat.id,
-                      ),
-                    );
+                  OutgoingCallStarted(
+                    peerName: widget.chat.title,
+                    type: CallType.video,
+                    conversationId: widget.chat.id,
+                  ),
+                );
               },
               child: const Icon(CupertinoIcons.videocam, size: 23),
             ),
@@ -328,7 +432,8 @@ class _ConversationViewState extends State<_ConversationView> {
       child: SafeArea(
         child: BlocConsumer<ConversationBloc, ConversationState>(
           listener: (context, state) {
-            if (state.isLoadingOlder && _extentBeforeOlderPage == null &&
+            if (state.isLoadingOlder &&
+                _extentBeforeOlderPage == null &&
                 _messagesScrollController.hasClients) {
               _extentBeforeOlderPage =
                   _messagesScrollController.position.maxScrollExtent;
@@ -352,8 +457,8 @@ class _ConversationViewState extends State<_ConversationView> {
               WidgetsBinding.instance.addPostFrameCallback((_) {
                 if (!_messagesScrollController.hasClients) return;
                 final position = _messagesScrollController.position;
-                final offset = position.pixels +
-                    (position.maxScrollExtent - oldExtent);
+                final offset =
+                    position.pixels + (position.maxScrollExtent - oldExtent);
                 _messagesScrollController.jumpTo(
                   offset.clamp(0, position.maxScrollExtent).toDouble(),
                 );
@@ -368,11 +473,11 @@ class _ConversationViewState extends State<_ConversationView> {
               return IosErrorState(
                 message: state.errorMessage ?? AppStrings.unknownError,
                 onRetry: () => context.read<ConversationBloc>().add(
-                      ConversationLoadRequested(
-                        chatId: widget.chat.id,
-                        isGroup: widget.chat.isGroup,
-                      ),
-                    ),
+                  ConversationLoadRequested(
+                    chatId: widget.chat.id,
+                    isGroup: widget.chat.isGroup,
+                  ),
+                ),
               );
             }
 
@@ -382,9 +487,9 @@ class _ConversationViewState extends State<_ConversationView> {
                 if (pinned != null)
                   PinnedMessageBanner(
                     message: pinned,
-                    onUnpin: () => context
-                        .read<ConversationBloc>()
-                        .add(ConversationPinToggled(pinned.id)),
+                    onUnpin: () => context.read<ConversationBloc>().add(
+                      ConversationPinToggled(pinned.id),
+                    ),
                   ),
                 Expanded(
                   child: state.messages.isEmpty
@@ -400,7 +505,8 @@ class _ConversationViewState extends State<_ConversationView> {
                           ),
                           keyboardDismissBehavior:
                               ScrollViewKeyboardDismissBehavior.onDrag,
-                          itemCount: state.messages.length +
+                          itemCount:
+                              state.messages.length +
                               (state.isLoadingOlder ? 1 : 0),
                           itemBuilder: (context, index) {
                             if (state.isLoadingOlder && index == 0) {
@@ -411,8 +517,8 @@ class _ConversationViewState extends State<_ConversationView> {
                                 ),
                               );
                             }
-                            final messageIndex = index -
-                                (state.isLoadingOlder ? 1 : 0);
+                            final messageIndex =
+                                index - (state.isLoadingOlder ? 1 : 0);
                             final msg = state.messages[messageIndex];
                             return MessageBubble(
                               message: msg,
@@ -436,25 +542,21 @@ class _ConversationViewState extends State<_ConversationView> {
                     if (state.editingMessage != null) {
                       _textController.clear();
                       setState(() => _hasText = false);
-                      context
-                          .read<ConversationBloc>()
-                          .add(const ConversationEditSelected(null));
+                      context.read<ConversationBloc>().add(
+                        const ConversationEditSelected(null),
+                      );
                     } else {
-                      context
-                          .read<ConversationBloc>()
-                          .add(const ConversationReplySelected(null));
+                      context.read<ConversationBloc>().add(
+                        const ConversationReplySelected(null),
+                      );
                     }
                   },
                 ),
                 if (state.isRecordingVoice)
                   VoiceRecorderBar(
                     seconds: state.recordingSeconds,
-                    onCancel: () => context
-                        .read<ConversationBloc>()
-                        .add(const VoiceRecordCancelled()),
-                    onSend: () => context
-                        .read<ConversationBloc>()
-                        .add(const VoiceRecordSent()),
+                    onCancel: _cancelVoiceRecording,
+                    onSend: _sendVoiceRecording,
                   )
                 else
                   MessageComposer(
@@ -469,16 +571,7 @@ class _ConversationViewState extends State<_ConversationView> {
                     },
                     onSendText: _sendText,
                     onStartVoiceRecord: () {
-                      if (!AppConfig.useMockData) {
-                        _showNotSupportedDialog(
-                          AppStrings.voiceMessagePreview,
-                          'Ovozli xabar yozish va audio yuklash funksiyasi ilovada hali ulanmagan.',
-                        );
-                        return;
-                      }
-                      context
-                          .read<ConversationBloc>()
-                          .add(const VoiceRecordStarted());
+                      _startVoiceRecording();
                     },
                   ),
               ],

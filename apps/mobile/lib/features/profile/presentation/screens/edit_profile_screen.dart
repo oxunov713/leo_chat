@@ -1,7 +1,7 @@
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:image_picker/image_picker.dart';
 
-import '../../../../core/config/app_config.dart';
 import '../../../../core/l10n/app_strings.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_spacing.dart';
@@ -24,6 +24,7 @@ class EditProfileScreen extends StatefulWidget {
 }
 
 class _EditProfileScreenState extends State<EditProfileScreen> {
+  final _imagePicker = ImagePicker();
   late final TextEditingController _firstNameController;
   late final TextEditingController _lastNameController;
   late final TextEditingController _usernameController;
@@ -32,7 +33,9 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   @override
   void initState() {
     super.initState();
-    _firstNameController = TextEditingController(text: widget.profile.firstName);
+    _firstNameController = TextEditingController(
+      text: widget.profile.firstName,
+    );
     _lastNameController = TextEditingController(text: widget.profile.lastName);
     _usernameController = TextEditingController(text: widget.profile.username);
     _bioController = TextEditingController(text: widget.profile.bio);
@@ -49,47 +52,34 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
 
   void _save() {
     context.read<ProfileBloc>().add(
-          ProfileUpdateSubmitted(
-            firstName: _firstNameController.text,
-            lastName: _lastNameController.text,
-            username: _usernameController.text,
-            bio: _bioController.text,
-            avatarUrl: widget.profile.avatarUrl,
-          ),
-        );
+      ProfileUpdateSubmitted(
+        firstName: _firstNameController.text,
+        lastName: _lastNameController.text,
+        username: _usernameController.text,
+        bio: _bioController.text,
+        avatarUrl: widget.profile.avatarUrl,
+      ),
+    );
   }
 
   void _showAvatarOptions() {
-    if (!AppConfig.useMockData) {
-      showCupertinoDialog<void>(
-        context: context,
-        builder: (dialogContext) => CupertinoAlertDialog(
-          title: const Text(AppStrings.changeAvatar),
-          content: const Text(
-            'Profil rasmini yuklash hozircha server API tomonidan qo‘llab-quvvatlanmaydi.',
-          ),
-          actions: [
-            CupertinoDialogAction(
-              isDefaultAction: true,
-              onPressed: () => Navigator.of(dialogContext).pop(),
-              child: const Text(AppStrings.ok),
-            ),
-          ],
-        ),
-      );
-      return;
-    }
     showCupertinoModalPopup<void>(
       context: context,
       builder: (sheetContext) => CupertinoActionSheet(
         title: const Text(AppStrings.changeAvatar),
         actions: [
           CupertinoActionSheetAction(
-            onPressed: () => Navigator.of(sheetContext).pop(),
+            onPressed: () {
+              Navigator.of(sheetContext).pop();
+              _pickAvatar(ImageSource.gallery);
+            },
             child: const Text('Galereyadan tanlash'),
           ),
           CupertinoActionSheetAction(
-            onPressed: () => Navigator.of(sheetContext).pop(),
+            onPressed: () {
+              Navigator.of(sheetContext).pop();
+              _pickAvatar(ImageSource.camera);
+            },
             child: const Text('Kamera bilan suratga olish'),
           ),
         ],
@@ -102,12 +92,66 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     );
   }
 
+  Future<void> _pickAvatar(ImageSource source) async {
+    try {
+      final profileBloc = context.read<ProfileBloc>();
+      final image = await _imagePicker.pickImage(
+        source: source,
+        maxWidth: 1024,
+        maxHeight: 1024,
+        imageQuality: 85,
+      );
+      if (image == null || !mounted) return;
+      final bytes = await image.readAsBytes();
+      final avatarUrl = await profileBloc.uploadAvatar(
+        bytes: bytes,
+        fileName: image.name,
+      );
+      if (!mounted || avatarUrl == null) return;
+      profileBloc.add(
+        ProfileUpdateSubmitted(
+          firstName: _firstNameController.text,
+          lastName: _lastNameController.text,
+          username: _usernameController.text,
+          bio: _bioController.text,
+          avatarUrl: avatarUrl,
+        ),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      _showNotSupportedDialog(
+        AppStrings.errorTitle,
+        'Rasmni yuklab bo‘lmadi. Qayta urinib ko‘ring.',
+      );
+    }
+  }
+
+  void _showNotSupportedDialog(String title, String message) {
+    showCupertinoDialog<void>(
+      context: context,
+      builder: (dialogContext) => CupertinoAlertDialog(
+        title: Text(title),
+        content: Text(message),
+        actions: [
+          CupertinoDialogAction(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text(AppStrings.ok),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final background =
-        CupertinoDynamicColor.resolve(AppColors.background, context);
-    final destructive =
-        CupertinoDynamicColor.resolve(AppColors.destructive, context);
+    final background = CupertinoDynamicColor.resolve(
+      AppColors.background,
+      context,
+    );
+    final destructive = CupertinoDynamicColor.resolve(
+      AppColors.destructive,
+      context,
+    );
     final primary = CupertinoDynamicColor.resolve(AppColors.primary, context);
 
     return CupertinoPageScaffold(

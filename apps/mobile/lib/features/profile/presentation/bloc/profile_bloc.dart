@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../../core/error/app_failure.dart';
@@ -7,12 +9,18 @@ import 'profile_event.dart';
 import 'profile_state.dart';
 
 class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
-  ProfileBloc({required this._profileRepository}) : super(const ProfileState()) {
+  ProfileBloc({required this._profileRepository})
+    : super(const ProfileState()) {
     on<ProfileLoadRequested>(_onLoadRequested);
     on<ProfileUpdateSubmitted>(_onUpdateSubmitted);
   }
 
   final ProfileRepository _profileRepository;
+
+  Future<String?> uploadAvatar({
+    required Uint8List bytes,
+    required String fileName,
+  }) => _profileRepository.uploadAvatar(bytes: bytes, fileName: fileName);
 
   Future<void> _onLoadRequested(
     ProfileLoadRequested event,
@@ -21,20 +29,18 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
     emit(state.copyWith(status: ProfileStatus.loading, clearError: true));
     try {
       final profile = await _profileRepository.getProfile();
-      emit(state.copyWith(
-        status: ProfileStatus.loaded,
-        profile: profile,
-      ));
+      emit(state.copyWith(status: ProfileStatus.loaded, profile: profile));
     } on AppFailure catch (e) {
-      emit(state.copyWith(
-        status: ProfileStatus.failure,
-        errorMessage: e.message,
-      ));
+      emit(
+        state.copyWith(status: ProfileStatus.failure, errorMessage: e.message),
+      );
     } catch (_) {
-      emit(state.copyWith(
-        status: ProfileStatus.failure,
-        errorMessage: AppStrings.unknownError,
-      ));
+      emit(
+        state.copyWith(
+          status: ProfileStatus.failure,
+          errorMessage: AppStrings.unknownError,
+        ),
+      );
     }
   }
 
@@ -51,22 +57,20 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
         bio: event.bio,
         avatarUrl: event.avatarUrl,
       );
-      emit(state.copyWith(
-        status: ProfileStatus.loaded,
-        profile: updated,
-        isSaving: false,
-        saveSuccess: true,
-      ));
+      emit(
+        state.copyWith(
+          status: ProfileStatus.loaded,
+          profile: updated,
+          isSaving: false,
+          saveSuccess: true,
+        ),
+      );
     } on AppFailure catch (e) {
-      emit(state.copyWith(
-        isSaving: false,
-        errorMessage: e.message,
-      ));
+      emit(state.copyWith(isSaving: false, errorMessage: e.message));
     } catch (_) {
-      emit(state.copyWith(
-        isSaving: false,
-        errorMessage: AppStrings.unknownError,
-      ));
+      emit(
+        state.copyWith(isSaving: false, errorMessage: AppStrings.unknownError),
+      );
     }
   }
 }

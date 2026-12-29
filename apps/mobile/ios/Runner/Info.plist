@@ -62,6 +62,10 @@
 	<true/>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Audio va video qo‘ng‘iroqlar uchun mikrofon ruxsati kerak.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Profil avatarini tanlash uchun rasmlaringizga ruxsat kerak.</string>
+	<key>FirebaseMessagingInstallationIdEnabled</key>
+	<true/>
 	<key>NSCameraUsageDescription</key>
 	<string>Video qo‘ng‘iroqlar uchun kamera ruxsati kerak.</string>
 	<key>UILaunchStoryboardName</key>

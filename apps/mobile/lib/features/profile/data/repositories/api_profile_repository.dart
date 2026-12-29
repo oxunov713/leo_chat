@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import '../../../../core/error/app_failure.dart';
 import '../../../../core/l10n/app_strings.dart';
 import '../../../../core/network/api_client.dart';
@@ -9,6 +11,20 @@ class ApiProfileRepository implements ProfileRepository {
   ApiProfileRepository({required ApiClient apiClient}) : _api = apiClient;
 
   final ApiClient _api;
+
+  @override
+  Future<String?> uploadAvatar({
+    required Uint8List bytes,
+    required String fileName,
+  }) async {
+    final json = await _api.postMultipartBytes(
+      '/media/avatar',
+      fieldName: 'file',
+      fileName: fileName,
+      bytes: bytes,
+    ) as Map<String, dynamic>;
+    return json['avatar_url'] as String?;
+  }
 
   @override
   Future<UserProfile> getProfile() async {

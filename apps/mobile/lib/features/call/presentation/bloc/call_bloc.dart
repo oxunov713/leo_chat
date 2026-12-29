@@ -6,6 +6,7 @@ import '../../../../core/error/app_failure.dart';
 import '../../../../core/l10n/app_strings.dart';
 import '../../../../core/network/realtime_service.dart';
 import '../../data/repositories/mock_call_repository.dart';
+import '../../data/services/call_alert_service.dart';
 import '../../domain/entities/call_types.dart';
 import '../../domain/repositories/call_repository.dart';
 import 'call_event.dart';
@@ -15,7 +16,9 @@ class CallBloc extends Bloc<CallEvent, CallState> {
   CallBloc({
     required this._callRepository,
     RealtimeService? realtimeService,
-  }) : super(const CallState()) {
+    CallAlertService? callAlertService,
+  }) : _callAlertService = callAlertService,
+       super(const CallState()) {
     on<OutgoingCallStarted>(_onOutgoingCallStarted);
     on<IncomingCallReceived>(_onIncomingCallReceived);
     on<CallAccepted>(_onCallAccepted);
@@ -38,6 +41,7 @@ class CallBloc extends Bloc<CallEvent, CallState> {
   }
 
   final CallRepository _callRepository;
+  final CallAlertService? _callAlertService;
   StreamSubscription<Map<String, dynamic>>? _realtimeSub;
   StreamSubscription<int?>? _remoteUidSub;
   Timer? _durationTimer;
@@ -54,11 +58,13 @@ class CallBloc extends Bloc<CallEvent, CallState> {
         conversationId: event.conversationId,
       );
       emit(CallState(session: session));
+      await _callAlertService?.startOutgoingRingback();
 
       if (_callRepository is MockCallRepository) {
         await Future<void>.delayed(const Duration(seconds: 1));
         if (state.session?.callId == session.callId &&
             state.session?.status == CallStatus.connecting) {
+          await _callAlertService?.stopAll();
           emit(CallState(
             session: state.session!.copyWith(status: CallStatus.active),
           ));
@@ -66,8 +72,10 @@ class CallBloc extends Bloc<CallEvent, CallState> {
         }
       }
     } on AppFailure catch (e) {
+      await _callAlertService?.stopAll();
       emit(CallState(errorMessage: e.message));
     } catch (_) {
+      await _callAlertService?.stopAll();
       emit(const CallState(errorMessage: AppStrings.unknownError));
     }
   }
@@ -85,9 +93,15 @@ class CallBloc extends Bloc<CallEvent, CallState> {
         conversationId: event.conversationId,
       );
       emit(CallState(session: session));
+      await _callAlertService?.startIncomingAlert(
+        peerName: event.peerName,
+        type: event.type,
+      );
     } on AppFailure catch (e) {
+      await _callAlertService?.stopAll();
       emit(CallState(errorMessage: e.message));
     } catch (_) {
+      await _callAlertService?.stopAll();
       emit(const CallState(errorMessage: AppStrings.unknownError));
     }
   }
@@ -99,6 +113,7 @@ class CallBloc extends Bloc<CallEvent, CallState> {
     final current = state.session;
     if (current == null) return;
     emit(state.copyWith(clearError: true));
+    await _callAlertService?.stopAll();
     try {
       await _callRepository.acceptCall(current.callId);
       emit(CallState(
@@ -117,6 +132,7 @@ class CallBloc extends Bloc<CallEvent, CallState> {
     Emitter<CallState> emit,
   ) async {
     _durationTimer?.cancel();
+    await _callAlertService?.stopAll();
     final current = state.session;
     if (current != null) {
       await _callRepository.endCall(current.callId);
@@ -168,6 +184,7 @@ class CallBloc extends Bloc<CallEvent, CallState> {
   void _onRemoteJoined(CallRemoteJoined event, Emitter<CallState> emit) {
     final current = state.session;
     if (current == null || current.status == CallStatus.active) return;
+    unawaited(_callAlertService?.stopAll());
     emit(CallState(
       session: current.copyWith(status: CallStatus.active, elapsedSeconds: 0),
     ));
@@ -204,6 +221,7 @@ class CallBloc extends Bloc<CallEvent, CallState> {
       if (current == null || current.callId != callId) return;
       final status = call['status'] as String?;
       if (status == 'active' && current.status != CallStatus.active) {
+        await _callAlertService?.stopAll();
         emit(CallState(
           session: current.copyWith(
             status: CallStatus.active,
@@ -213,6 +231,7 @@ class CallBloc extends Bloc<CallEvent, CallState> {
         _startTimer();
       } else if (status == 'ended' || status == 'missed') {
         _durationTimer?.cancel();
+        await _callAlertService?.stopAll();
         await _callRepository.endCall(callId);
         emit(const CallState());
       }
@@ -231,6 +250,7 @@ class CallBloc extends Bloc<CallEvent, CallState> {
   @override
   Future<void> close() async {
     _durationTimer?.cancel();
+    await _callAlertService?.stopAll();
     await _realtimeSub?.cancel();
     await _remoteUidSub?.cancel();
     return super.close();

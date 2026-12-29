@@ -86,7 +86,10 @@ class AppStrings {
   static const String noSearchResultsSubtitle =
       'Boshqa kalit so‘z bilan qidirib ko‘ring.';
   static const String groupLabel = 'Guruh';
+  static const String groupsLabel = 'Guruhlar';
   static const String directLabel = 'Shaxsiy';
+  static const String noDirectChatsTitle = 'Shaxsiy suhbatlar yo‘q';
+  static const String noGroupChatsTitle = 'Guruhlar yo‘q';
   static const String voiceMessagePreview = 'Ovozli xabar';
   static const String noMessagesYet = 'Hali xabarlar yo‘q';
   static const String unreadBadge = 'O‘qilmagan';

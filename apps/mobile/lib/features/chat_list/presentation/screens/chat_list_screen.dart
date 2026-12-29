@@ -8,6 +8,7 @@ import '../../../../core/widgets/ios_empty_state.dart';
 import '../../../../core/widgets/ios_error_state.dart';
 import '../../../../core/widgets/ios_loading_state.dart';
 import '../../../conversation/presentation/screens/conversation_screen.dart';
+import '../../domain/entities/chat_type.dart';
 import '../bloc/chat_list_bloc.dart';
 import '../bloc/chat_list_event.dart';
 import '../bloc/chat_list_state.dart';
@@ -23,6 +24,7 @@ class ChatListScreen extends StatefulWidget {
 
 class _ChatListScreenState extends State<ChatListScreen> {
   final _searchController = TextEditingController();
+  ChatType _selectedType = ChatType.direct;
 
   @override
   void initState() {
@@ -85,6 +87,53 @@ class _ChatListScreenState extends State<ChatListScreen> {
                 },
               ),
             ),
+            BlocBuilder<ChatListBloc, ChatListState>(
+              buildWhen: (previous, current) =>
+                  previous.allChats != current.allChats,
+              builder: (context, state) {
+                final directUnread = state.allChats
+                    .where((c) => c.type == ChatType.direct)
+                    .fold<int>(0, (sum, c) => sum + c.unreadCount);
+                final groupUnread = state.allChats
+                    .where((c) => c.type == ChatType.group)
+                    .fold<int>(0, (sum, c) => sum + c.unreadCount);
+                return Container(
+                  width: double.infinity,
+                  color: surface,
+                  padding: const EdgeInsets.fromLTRB(
+                    AppSpacing.md,
+                    0,
+                    AppSpacing.md,
+                    AppSpacing.sm,
+                  ),
+                  child: CupertinoSlidingSegmentedControl<ChatType>(
+                    groupValue: _selectedType,
+                    onValueChanged: (value) {
+                      if (value == null) return;
+                      setState(() => _selectedType = value);
+                    },
+                    children: {
+                      ChatType.direct: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 6),
+                        child: Text(
+                          directUnread > 0
+                              ? '${AppStrings.directLabel} ($directUnread)'
+                              : AppStrings.directLabel,
+                        ),
+                      ),
+                      ChatType.group: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 6),
+                        child: Text(
+                          groupUnread > 0
+                              ? '${AppStrings.groupsLabel} ($groupUnread)'
+                              : AppStrings.groupsLabel,
+                        ),
+                      ),
+                    },
+                  ),
+                );
+              },
+            ),
             Expanded(
               child: BlocBuilder<ChatListBloc, ChatListState>(
                 builder: (context, state) {
@@ -102,16 +151,22 @@ class _ChatListScreenState extends State<ChatListScreen> {
                     );
                   }
 
-                  final chats = state.filteredChats;
+                  final chats = state.filteredChats
+                      .where((chat) => chat.type == _selectedType)
+                      .toList(growable: false);
                   if (chats.isEmpty) {
                     final isSearching = state.searchQuery.trim().isNotEmpty;
                     return IosEmptyState(
                       icon: isSearching
                           ? CupertinoIcons.search
-                          : CupertinoIcons.chat_bubble_2,
+                          : (_selectedType == ChatType.group
+                              ? CupertinoIcons.group
+                              : CupertinoIcons.chat_bubble_2),
                       title: isSearching
                           ? AppStrings.noSearchResultsTitle
-                          : AppStrings.noChatsTitle,
+                          : (_selectedType == ChatType.group
+                              ? AppStrings.noGroupChatsTitle
+                              : AppStrings.noDirectChatsTitle),
                       subtitle: isSearching
                           ? AppStrings.noSearchResultsSubtitle
                           : AppStrings.noChatsSubtitle,

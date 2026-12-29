@@ -22,6 +22,7 @@ class Message extends Equatable {
     this.replyToPreview,
     this.forwardedFromName,
     this.voiceDurationSeconds,
+    this.attachmentId,
   });
 
   final String id;
@@ -41,6 +42,7 @@ class Message extends Equatable {
   final String? replyToPreview;
   final String? forwardedFromName;
   final int? voiceDurationSeconds;
+  final String? attachmentId;
 
   bool get isVoice => kind == MessageKind.voice;
 
@@ -69,27 +71,29 @@ class Message extends Equatable {
       replyToPreview: replyToPreview,
       forwardedFromName: forwardedFromName,
       voiceDurationSeconds: voiceDurationSeconds,
+      attachmentId: attachmentId,
     );
   }
 
   @override
   List<Object?> get props => [
-        id,
-        chatId,
-        senderId,
-        senderName,
-        isMine,
-        createdAt,
-        kind,
-        text,
-        status,
-        isEdited,
-        isPinned,
-        isDeletedForEveryone,
-        replyToMessageId,
-        replyToSenderName,
-        replyToPreview,
-        forwardedFromName,
-        voiceDurationSeconds,
-      ];
+    id,
+    chatId,
+    senderId,
+    senderName,
+    isMine,
+    createdAt,
+    kind,
+    text,
+    status,
+    isEdited,
+    isPinned,
+    isDeletedForEveryone,
+    replyToMessageId,
+    replyToSenderName,
+    replyToPreview,
+    forwardedFromName,
+    voiceDurationSeconds,
+    attachmentId,
+  ];
 }
